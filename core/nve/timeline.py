@@ -122,6 +122,9 @@ def output_words(video_track: list[dict], transcripts: dict[str, list[dict]], sp
     out: list[dict] = []
     prev = None
     for s in segments(video_track, speed, fps):
+        if s.get("mute"):   # its sound is gone (e.g. replaced by a voice-over): so are its words
+            prev = None
+            continue
         joined = prev is not None and prev["src"] == s["src"] and abs(prev["out"] - s["in"]) < 1e-3
         prev = s
         for w in transcripts.get(s["src"], []):
@@ -148,6 +151,25 @@ def output_words(video_track: list[dict], transcripts: dict[str, list[dict]], sp
                         "_src_start": w["start"]})
     for w in out:
         w.pop("_src_start", None)
+    return out
+
+
+def voice_words(audio_track: list[dict], transcripts: dict[str, list[dict]], duration: float,
+                fixes: dict[str, str] | None = None) -> list[dict]:
+    """Words of the voice-over clips (tracks.audio kind "voice" with a transcript), at output time."""
+    out = []
+    for a in audio_track:
+        if a.get("kind") != "voice" or not a.get("transcript"):
+            continue
+        at = float(a.get("at", 0))
+        for w in transcripts.get(a["transcript"], []):
+            text = clean_text(w.get("text", ""))
+            s, e = w["start"] + at, w["end"] + at
+            if not text or s >= duration:
+                continue
+            for x, y in (fixes or {}).items():
+                text = re.sub(x, y, text)
+            out.append({"text": text, "start": round(s, 3), "end": round(min(e, duration), 3), "src": a["asset"]})
     return out
 
 

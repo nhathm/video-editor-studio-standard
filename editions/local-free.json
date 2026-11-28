@@ -1,0 +1,7 @@
+{
+  "edition": "local-free",
+  "runtime": "local",
+  "tier": "free",
+  "include": ["core/nve", "skills/nve", "templates/core", "blocks/core", "packs", "engines.json", "resources.json"],
+  "exclude": ["core/tests", "**/__pycache__"]
+}

@@ -229,12 +229,17 @@
               },
               "at": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "output time where the clip starts (s)"
               },
               "volume": {
                 "type": "number",
                 "minimum": 0,
                 "maximum": 2
+              },
+              "transcript": {
+                "type": "string",
+                "description": "voice: word transcript of the clip (project-relative); its words become captions at `at`"
               }
             }
           }

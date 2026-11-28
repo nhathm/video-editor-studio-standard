@@ -1,0 +1,7 @@
+{
+  "edition": "cloud-free",
+  "runtime": "cloud",
+  "tier": "free",
+  "include": ["core/nve", "skills/nve", "templates/core", "blocks/core", "packs", "engines.json", "resources.json"],
+  "exclude": ["core/tests", "**/__pycache__", "hooks", ".claude-plugin"]
+}

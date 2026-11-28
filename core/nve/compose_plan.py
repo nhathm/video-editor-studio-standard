@@ -384,6 +384,8 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
                 plan["warnings"].append(f"bgm skipped: {e}")
         elif a["kind"] == "sfx":
             add_sfx(a["asset"], a.get("at", 0), a.get("volume", 0.4), a.get("max"))
+        elif a["kind"] == "voice":   # a voice-over clip: mixed like a sound effect, at full level
+            add_sfx(a["asset"], a.get("at", 0), a.get("volume", 1.0), a.get("max"))
     plan["credits"] = credits(plan)
     for w in plan["warnings"]:
         log(f"warning: {w}")

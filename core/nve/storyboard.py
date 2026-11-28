@@ -6,7 +6,7 @@ from pathlib import Path
 
 from nve.paths import NveError
 from nve.registry import deep_merge
-from nve.timeline import load_words, output_words, segments, total_duration
+from nve.timeline import load_words, output_words, segments, total_duration, voice_words
 
 SCHEMA_PATH = Path(__file__).parent / "schema" / "storyboard.schema.json"
 GATES = ("plan", "preview", "final")
@@ -63,6 +63,9 @@ def lint(sb: dict, duration: float) -> list[str]:
                 out.append(f"tracks/overlay/{i}: hook starts at {ov['start']}s; it should be on screen in the first half second")
         if text.count("|") >= 2 and ov["block"].endswith(("stamp.slam", "hook.title")):
             out.append(f"tracks/overlay/{i}: more than 2 lines of text")
+    for i, a in enumerate(sb["tracks"].get("audio", [])):
+        if a.get("kind") == "voice" and not a.get("transcript"):
+            out.append(f"tracks/audio/{i}: voice clip without a transcript: it gets no captions")
     if sb["tracks"]["video"]:
         out += transitions.resolve(sb, segments(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]))[1]
     return out
@@ -84,8 +87,15 @@ def transcripts_for(prj_path: Path, sb: dict) -> dict[str, list[dict]]:
 
 def words_out(prj_path: Path, sb: dict) -> list[dict]:
     o = sb["output"]
-    return output_words(sb["tracks"]["video"], transcripts_for(prj_path, sb), o.get("speed", 1.0), o["fps"],
-                        sb.get("text_fixes"))
+    words = output_words(sb["tracks"]["video"], transcripts_for(prj_path, sb), o.get("speed", 1.0), o["fps"],
+                         sb.get("text_fixes"))
+    voice = [a for a in sb["tracks"].get("audio", []) if a.get("kind") == "voice" and a.get("transcript")]
+    if not voice:
+        return words
+    dur = total_duration(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]) if sb["tracks"]["video"] else 0
+    vt = {a["transcript"]: load_words(prj_path / a["transcript"]) for a in voice}
+    words = sorted(words + voice_words(voice, vt, dur, sb.get("text_fixes")), key=lambda w: w["start"])
+    return [{**w, "id": f"w{i}"} for i, w in enumerate(words)]
 
 
 def _fmt(t: float) -> str:

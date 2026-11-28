@@ -410,6 +410,20 @@ def write_project(plan: dict, motion: Path) -> None:
 """)
 
 
+def level_audio(video: Path, target: float = -14.0) -> None:
+    """HyperFrames mixes the clips as they are and comes out a few dB quiet: bring the soundtrack back to the
+    target loudness (the ASS engine does it in its mix), video stream copied."""
+    from nve.stages import loudness
+    lufs = loudness(video)
+    if lufs is None or abs(lufs - target) <= 1.0:
+        return
+    tmp = video.with_name(video.stem + ".level" + video.suffix)
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-c:v", "copy", "-af",
+         f"loudnorm=I={target}:TP=-1.5:LRA=11,aresample=48000", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", str(tmp)])
+    os.replace(tmp, video)
+
+
 class HyperFrames(Engine):
     id, capability = "hyperframes", "compose"
 
@@ -449,6 +463,7 @@ class HyperFrames(Engine):
         r = self._cli(ctx, "render", str(motion), "-o", str(out), "--skill", "nve", timeout=7200)
         if r.returncode != 0 or not out.exists():
             raise EngineFailed("hyperframes render failed: " + (r.stderr or r.stdout)[-400:])
+        level_audio(out)
         return {"out": str(out), "project": str(motion)}
 
 

@@ -255,7 +255,8 @@ def analyze_shots(prj: Project, threshold: float = 0.3) -> dict:
         imgs = []
         for j, t in enumerate(times):
             p = tmp / f"{sh['id']}_{j}.jpg"
-            run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(prj.p(src["rel"])), "-frames:v", "1",
+            seek = [] if sh.get("image") else ["-ss", f"{t:.2f}"]   # ffmpeg 7: -ss 0 on a still gives no frame
+            run(["ffmpeg", "-v", "error", "-y", *seek, "-i", str(prj.p(src["rel"])), "-frames:v", "1",
                  "-vf", "scale=360:-2", str(p)])
             imgs.append(Image.open(p).convert("RGB"))
         sharp = [_edge_score(im) for im in imgs]
@@ -482,7 +483,7 @@ def _render_plan(prj: Project, ctx: Ctx, cut_path: Path, scale: float = 1.0, per
         sbx["output"] = {**sb["output"], "width": int(sb["output"]["width"] * scale) // 2 * 2,
                          "height": int(sb["output"]["height"] * scale) // 2 * 2}
     words = json.loads(prj.p("work", "words.json").read_text())
-    tier = ctx.env.get("edition", {}).get("tier", "standard")
+    tier = ctx.env.get("edition", {}).get("tier", "free")
     return compose_plan.build(sbx, words, cut_path, duration(cut_path), prj.path, ctx.workspace, tier, person)
 
 

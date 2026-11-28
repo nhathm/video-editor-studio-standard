@@ -42,6 +42,8 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
     "audio": [
       {"kind": "bgm", "asset": "lib:bgm/acoustic-01", "volume": 0.1},
       {"kind": "sfx", "asset": "lib:sfx/notification", "at": 19.2, "volume": 0.45}
+      // voice-over: {"kind": "voice", "asset": "voice/vo1.wav", "transcript": "analysis/transcripts/vo1.json",
+      //               "at": 0.0, "volume": 1}  -> its words become captions from `at`
     ]
   },
   "cover": {"text": "UNIMATE|TRÀ CHANH GỪNG", "at": 3.0, "emoji": ["1f34b"],  // output time of the frame
@@ -51,6 +53,9 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
   "gates": {"plan": null, "preview": null, "final": null}  // set only via `nve approve`
 }
 ```
+
+A video range with `"mute": true` loses its sound **and its captions** (e.g. a sentence redone as a voice-over
+that plays over it).
 
 ## Blocks (`nve block` lists them with props)
 

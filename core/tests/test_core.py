@@ -631,3 +631,23 @@ def test_caption_line_breaks_from_phrases_and_balanced():
     short = caption_groups(ws[:2], 2, 4, 10.0, set())
     compose_plan.set_line_breaks(short, "Montserrat", 80, 900)
     assert not any(w["br"] for w in short[0]["words"])
+
+
+def test_voice_over_words_and_muted_range(tmp_path):
+    from nve import storyboard as SB
+    import json as _j
+    (tmp_path / "analysis" / "transcripts").mkdir(parents=True)
+    words = lambda pairs: {"words": [{"type": "word", "text": t, "start": a, "end": b} for t, a, b in pairs]}  # noqa: E731
+    (tmp_path / "analysis" / "transcripts" / "a.json").write_text(_j.dumps(words([("một", 0.5, 0.9), ("hai", 4.2, 4.6), ("ba", 6.1, 6.5)])))
+    (tmp_path / "analysis" / "transcripts" / "vo1.json").write_text(_j.dumps(words([("câu", 0.1, 0.4), ("mới", 0.5, 0.9)])))
+    sb = _taste_sb(text_fixes={"mới": "MỚI"})
+    sb["output"]["speed"] = 1.0
+    sb["sources"][0]["transcript"] = "analysis/transcripts/a.json"
+    sb["tracks"]["video"] = [{"src": "a", "in": 0, "out": 2}, {"src": "a", "in": 4, "out": 5, "mute": True},
+                             {"src": "a", "in": 6, "out": 7}]
+    sb["tracks"]["audio"] = [{"kind": "voice", "asset": "voice/vo1.wav", "transcript": "analysis/transcripts/vo1.json", "at": 2.0}]
+    got = [(w["text"], w["start"]) for w in SB.words_out(tmp_path, sb)]
+    assert got == [("một", 0.5), ("câu", 2.1), ("MỚI", 2.5), ("ba", 3.1)]   # "hai" is muted, the voice-over fills it
+    assert not SB.lint(sb, 4.0)
+    sb["tracks"]["audio"][0].pop("transcript")
+    assert any("without a transcript" in x for x in SB.lint(sb, 4.0))

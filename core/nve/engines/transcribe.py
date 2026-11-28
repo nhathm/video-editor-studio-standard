@@ -11,6 +11,7 @@ from pathlib import Path
 
 from nve.engines import Ctx, Engine, EngineFailed, EngineUnavailable
 from nve.env import HYPERFRAMES_VERSION, get_key
+from nve import resources
 from nve.paths import NveError
 from nve.util import log, retry_once, run
 
@@ -36,14 +37,6 @@ def _multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tupl
     return b"".join(parts), f"multipart/form-data; boundary={b}"
 
 
-
-def model_mirror():
-    """nve.resources when this edition ships it (Newbie only), else None."""
-    try:
-        from nve import resources
-    except ImportError:
-        return None
-    return resources
 
 class Scribe(Engine):
     id, capability = "scribe", "transcribe"
@@ -128,12 +121,13 @@ class Whisper(Engine):
 
 class FasterWhisper(Engine):
     """Pure-Python whisper (CTranslate2). For sandboxes without Node (claude.ai): installed from PyPI on
-    first use; the model is downloaded from Hugging Face, which some sandboxes block."""
+    first use. The model comes from Hugging Face; when that is blocked or fails, from the git mirror
+    `nhathm/nve-resources` (nve.resources, only github.com needed)."""
     id, capability = "faster-whisper", "transcribe"
 
     def available(self, ctx: Ctx) -> tuple[bool, str]:
         # Only a check: never installs here (`nve engines` / doctor must not change the venv).
-        blocked, _ = self._model_source(ctx)
+        blocked = self._model_blocked(ctx)
         if blocked:
             return False, blocked
         try:
@@ -146,17 +140,14 @@ class FasterWhisper(Engine):
         return True, "not installed yet: pip-installed on first use"
 
     @staticmethod
-    def _model_source(ctx: Ctx) -> tuple[str | None, bool]:
-        """(why unavailable, may use the mirror). The model comes from Hugging Face; only an edition that ships a
-        model mirror (module nve.resources, Newbie) can also fetch it from git."""
-        resources = model_mirror()
+    def _model_blocked(ctx: Ctx) -> str | None:
+        """Why the model cannot be fetched (Hugging Face, else the git mirror), else None."""
+        if os.environ.get("NVE_WHISPER_MODEL") or resources.is_cached(MIRROR_ID):
+            return None
         net = ctx.env.get("network") or {}
-        mirror = resources is not None and "whisper-small" in ((ctx.env.get("edition") or {}).get("resources") or [])
-        if os.environ.get("NVE_WHISPER_MODEL") or (mirror and resources.is_cached("whisper-small")):
-            return None, mirror
-        if net.get("huggingface.co") is False and not (mirror and net.get("github.com", True)):
-            return "whisper model download blocked (huggingface.co)", mirror
-        return None, mirror
+        if net.get("huggingface.co") is False and not (_mirror() and net.get("github.com", True)):
+            return "whisper model download blocked (huggingface.co, and no git mirror)"
+        return None
 
     @staticmethod
     def _install() -> None:
@@ -206,16 +197,14 @@ class FasterWhisper(Engine):
 
 
     def _load_model(self, WhisperModel, ctx: Ctx):
-        resources = model_mirror()
         load = lambda src: WhisperModel(src, device="cpu", compute_type="int8")  # noqa: E731
-        _, mirror = self._model_source(ctx)
         name = os.environ.get("NVE_WHISPER_MODEL")
         if name:
             return load(name)
-        if mirror and resources.is_cached("whisper-small"):
-            return load(str(resources.cache_dir("whisper-small")))
-        hf_blocked = (ctx.env.get("network") or {}).get("huggingface.co") is False
-        if not hf_blocked:
+        if resources.is_cached(MIRROR_ID):
+            return load(str(resources.cache_dir(MIRROR_ID)))
+        mirror = _mirror()
+        if (ctx.env.get("network") or {}).get("huggingface.co") is not False:
             try:
                 return retry_once(lambda: load("small"), "whisper model download (Hugging Face)")
             except Exception as e:  # noqa: BLE001
@@ -225,11 +214,19 @@ class FasterWhisper(Engine):
         if not mirror:
             raise EngineUnavailable("whisper model download blocked (huggingface.co)")
         try:
-            d = resources.fetch("whisper-small")
+            d = resources.fetch(MIRROR_ID)
         except NveError as e:
             raise EngineUnavailable(str(e)) from e
         os.environ["NVE_WHISPER_MODEL"] = str(d)
         return load(str(d))
+
+
+MIRROR_ID = "whisper-small"   # CTranslate2 int8 build of whisper-small, same model as load("small")
+
+
+def _mirror() -> bool:
+    """The git mirror can serve the model (listed in <install>/resources.json)."""
+    return MIRROR_ID in resources.catalog()
 
 
 def wav_float32(path: Path):
