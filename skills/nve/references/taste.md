@@ -19,7 +19,7 @@ fix the video **and** record it, in their words, in their language:
 
 ```bash
 nve taste add "<what they said>" [--set style.caption.size=0.07] [--max stamps_per_min=5]
-              [--ban-sfx ting] [--ban-bgm acoustic-01] [--template core:talking-head] [--project <p>]
+              [--ban-sfx ting] [--ban-bgm carefree] [--template core:talking-head] [--project <p>]
 ```
 
 - `--set` (repeatable): a default for `output.*` or `style.*` (JSON value), e.g. `output.speed=1.0`,

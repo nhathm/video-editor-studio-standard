@@ -59,6 +59,8 @@ Nothing is ever deleted, on Drive or on the computer.
 | `reason` | Tell the user |
 |---|---|
 | `rclone_missing`, `not_logged_in` | Drive is not connected yet: type `/nve setup-gg-drive` when at the computer |
+| `google_signin_unavailable` | Google no longer accepts the sign-in nve uses for Drive. It is not their fault and signing in again will not help. Their files on Drive are safe. For now: download the video on the computer (or send it here if small), and nve works on the local file. Never offer setup again for this |
+| `login_refused` | Google refused the sign-in, or Cancel was clicked: try `/nve setup-gg-drive` once more and click Allow. If Google shows "Access blocked", treat it as `google_signin_unavailable` |
 | `drive_unreachable` | Google access expired or was removed, or no network: run `/nve setup-gg-drive` again at the computer |
 | `login_timeout`, `login_failed_or_cancelled` | sign-in did not finish; try `/nve setup-gg-drive` again |
 | `rclone_install_failed` | the transfer tool could not be installed (network); try again later |

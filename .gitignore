@@ -7,3 +7,4 @@ dist/
 .dev-workspace/
 .env
 node_modules/
+evals/results/

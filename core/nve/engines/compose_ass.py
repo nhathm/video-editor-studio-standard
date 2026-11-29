@@ -10,7 +10,8 @@ import shutil
 from pathlib import Path
 
 from nve.compose_plan import measurer, plain, rich
-from nve.engines import Ctx, Engine, EngineFailed
+from nve import encode
+from nve.engines import Ctx, Engine, EngineError
 from nve.paths import INSTALL_ROOT
 from nve.util import duration, run
 
@@ -430,9 +431,9 @@ def _frame(f: dict, plan: dict, cur: str, n: int, inputs: list, vchain: list, wo
 class Ass(Engine):
     id, capability = "ass", "compose"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         t = ctx.env["tools"]
-        return (True, "") if t.get("ffmpeg") and t.get("libass") else (False, "ffmpeg without libass")
+        return (True, "") if t.get("ffmpeg") and t.get("libass") else (False, EngineError("missing_tool", "ffmpeg without libass (macOS: brew install ffmpeg-full, nve finds it)"))
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         plan = job["plan"]
@@ -521,12 +522,12 @@ class Ass(Engine):
         achain.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000[aout]")
         fc = ";".join(vchain + achain)
         out = Path(job["out"]).resolve() if not job.get("snapshot_at") else work / "preview.mp4"
-        crf, preset = ("26", "veryfast") if job.get("snapshot_at") else ("18", "medium")
+        vcodec = ["-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-pix_fmt", "yuv420p"] if job.get("snapshot_at") else encode.FINAL
         r = run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", fc, "-map", "[vout]", "-map", "[aout]",
-                 "-c:v", "libx264", "-crf", crf, "-preset", preset, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                 *vcodec, *encode.AAC,
                  "-t", f"{END:.3f}", "-movflags", "+faststart", str(out)], cwd=work, check=False)
         if r.returncode != 0:
-            raise EngineFailed("ffmpeg/ASS render failed: " + (r.stderr or "")[-400:])
+            raise EngineError("failed", "ffmpeg/ASS render failed: " + (r.stderr or "")[-400:])
         if job.get("snapshot_at"):
             sd = Path(job["snapshot_dir"])
             sd.mkdir(parents=True, exist_ok=True)

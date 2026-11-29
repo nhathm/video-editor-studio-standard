@@ -32,12 +32,31 @@ def version() -> str:
     return "0.0.0"
 
 
-def copy(src: Path, dst: Path) -> None:
+def excluded(rel: str, patterns: list[str]) -> bool:
+    """`exclude` entries are repo paths ("core/tests") or globs ("**/__pycache__")."""
+    for pat in patterns:
+        bare = pat[3:] if pat.startswith("**/") else None
+        if rel == pat or rel.startswith(pat + "/") or fnmatch.fnmatch(rel, pat):
+            return True
+        if bare and any(fnmatch.fnmatch(part, bare) for part in rel.split("/")):
+            return True
+    return False
+
+
+def copy(src: Path, dst: Path, exclude: list[str] = ()) -> None:
+    if not src.exists():
+        sys.exit(f"editions file lists {src.relative_to(ROOT)}, which does not exist")
     if src.is_file():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         return
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*SKIP), dirs_exist_ok=True)
+
+    def ignore(d: str, names: list[str]) -> set[str]:
+        rel_dir = Path(d).resolve().relative_to(ROOT).as_posix()
+        skip = set(shutil.ignore_patterns(*SKIP)(d, names))
+        return skip | {n for n in names if excluded(f"{rel_dir}/{n}", list(exclude))}
+
+    shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
 
 
 def build(edition: str) -> Path:
@@ -48,11 +67,10 @@ def build(edition: str) -> Path:
     if out.exists():
         shutil.rmtree(out)
     skill = out / "nve"
-    copy(ROOT / "skills" / "nve", skill)                      # SKILL.md, references/, bin/
-    for item in ("core/nve", "templates/core", "blocks/core", "packs", "engines.json", "resources.json"):
-        copy(ROOT / item, skill / item)
-    if ed["tier"] == "pro":
-        copy(ROOT / "pro", skill / "pro")
+    # editions/<edition>.json is the only file list (ADR 046). skills/nve goes to the bundle root
+    # (SKILL.md, references/, bin/); everything else keeps its repo path.
+    for item in ed["include"]:
+        copy(ROOT / item, skill if item == "skills/nve" else skill / item, ed.get("exclude", []))
     # leak check for the public editions (Standard, Free)
     if ed["tier"] != "pro":
         bad = [p for p in skill.rglob("*") if p.is_file() and ("pro/" in str(p.relative_to(skill)) or p.name == ".env")]

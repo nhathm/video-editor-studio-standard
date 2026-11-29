@@ -9,7 +9,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from nve.engines import Ctx, Engine, EngineFailed, EngineUnavailable
+from nve.engines import Ctx, Engine, EngineError
 from nve.env import HYPERFRAMES_VERSION, get_key
 from nve import resources
 from nve.paths import NveError
@@ -41,8 +41,8 @@ def _multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tupl
 class Scribe(Engine):
     id, capability = "scribe", "transcribe"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
-        return (True, "") if get_key("ELEVENLABS_API_KEY", ctx.workspace) else (False, "no ELEVENLABS_API_KEY")
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
+        return (True, "") if get_key("ELEVENLABS_API_KEY", ctx.workspace) else (False, EngineError("no_key", "no ELEVENLABS_API_KEY"))
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         key = get_key("ELEVENLABS_API_KEY", ctx.workspace)
@@ -61,16 +61,17 @@ class Scribe(Engine):
             except urllib.error.HTTPError as e:
                 if e.code >= 500 or e.code == 429:
                     raise  # server-side: worth the one retry
-                raise EngineFailed(f"Scribe HTTP {e.code}: {e.read()[:300].decode(errors='ignore')}") from e
+                raise EngineError("no_key" if e.code in (401, 403) else "failed",
+                                  f"Scribe HTTP {e.code}: {e.read()[:300].decode(errors='ignore')}") from e
 
         try:
-            data = retry_once(call, "Scribe request", on=(OSError,))  # URLError/HTTPError 5xx; not EngineFailed
-        except EngineFailed:
+            data = retry_once(call, "Scribe request", on=(OSError,))  # URLError/HTTPError 5xx; not EngineError
+        except EngineError:
             raise
         except urllib.error.HTTPError as e:
-            raise EngineFailed(f"Scribe HTTP {e.code} (after one retry)") from e
+            raise EngineError("failed", f"Scribe HTTP {e.code} (after one retry)") from e
         except (urllib.error.URLError, OSError) as e:
-            raise EngineUnavailable(f"network: {getattr(e, 'reason', e)} (after one retry; {ALLOWLIST_HINT})") from e
+            raise EngineError("no_network", f"network: {getattr(e, 'reason', e)} (after one retry; {ALLOWLIST_HINT})") from e
         data["engine"] = "scribe"
         Path(job["out"]).write_text(json.dumps(data, ensure_ascii=False, indent=1))
         return {"out": job["out"], "words": sum(1 for w in data.get("words", []) if w.get("type") == "word")}
@@ -80,11 +81,11 @@ class Whisper(Engine):
     """Offline whisper.cpp through the HyperFrames CLI. Weaker on Vietnamese fillers than Scribe."""
     id, capability = "whisper", "transcribe"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         if not ctx.env.get("node"):
-            return False, "node >= 22 not found"
+            return False, EngineError("missing_tool", "node >= 22 not found")
         if (ctx.env.get("network") or {}).get("huggingface.co") is False:
-            return False, "whisper model download blocked (huggingface.co)"
+            return False, EngineError("no_network", "whisper model download blocked (huggingface.co)")
         return True, ""
 
     def run(self, job: dict, ctx: Ctx) -> dict:
@@ -101,7 +102,7 @@ class Whisper(Engine):
                    on=(NveError,))  # failed command; a 30-min timeout is not retried
         tj = audio.parent / "transcript.json"
         if not tj.exists():
-            raise EngineFailed("whisper produced no transcript.json")
+            raise EngineError("failed", "whisper produced no transcript.json")
         raw = json.loads(tj.read_text())
         words = raw if isinstance(raw, list) else raw.get("words", [])
         out, prev = [], None
@@ -125,18 +126,18 @@ class FasterWhisper(Engine):
     `nhathm/nve-resources` (nve.resources, only github.com needed)."""
     id, capability = "faster-whisper", "transcribe"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         # Only a check: never installs here (`nve engines` / doctor must not change the venv).
         blocked = self._model_blocked(ctx)
         if blocked:
-            return False, blocked
+            return False, EngineError("no_network", blocked)
         try:
             import faster_whisper  # noqa: F401
             return True, ""
         except ImportError:
             pass
         if os.environ.get("NVE_NO_PIP") == "1":
-            return False, "faster-whisper not installed"
+            return False, EngineError("missing_tool", "faster-whisper not installed")
         return True, "not installed yet: pip-installed on first use"
 
     @staticmethod
@@ -154,15 +155,24 @@ class FasterWhisper(Engine):
         import subprocess as sp
         import sys
 
+        from nve.paths import INSTALL_ROOT
+        lock = INSTALL_ROOT / "core" / "requirements-whisper.txt"
+
         def pip_install():
-            r = sp.run([sys.executable, "-m", "pip", "install", "--quiet", "faster-whisper"], capture_output=True, text=True)
+            # Pinned versions with hashes (ADR 049); a computer they do not support gets the newest compatible ones.
+            pip = [sys.executable, "-m", "pip", "install", "--quiet"]
+            r = sp.run(pip + ["--require-hashes", "-r", str(lock)], capture_output=True, text=True) if lock.exists() else None
+            if r is None or r.returncode != 0:
+                if r is not None:
+                    log("pinned faster-whisper versions are not available here; installing the newest compatible ones")
+                r = sp.run(pip + ["faster-whisper"], capture_output=True, text=True)
             if r.returncode != 0:
                 raise RuntimeError((r.stderr or r.stdout or "pip failed").strip()[-300:])
 
         try:
             retry_once(pip_install, "pip install faster-whisper")
         except RuntimeError as e:
-            raise EngineUnavailable(f"pip install faster-whisper failed twice: {str(e).splitlines()[-1][:160]}") from e
+            raise EngineError("missing_tool", f"pip install faster-whisper failed twice: {str(e).splitlines()[-1][:160]}") from e
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         try:
@@ -174,7 +184,7 @@ class FasterWhisper(Engine):
             try:
                 from faster_whisper import WhisperModel
             except ImportError as e:
-                raise EngineUnavailable("faster-whisper import failed after install") from e
+                raise EngineError("missing_tool", "faster-whisper import failed after install") from e
         audio = extract_audio(Path(job["src"]), Path(job["work"]) / f"{Path(job['out']).stem}.wav")
         lang = job.get("language")
         model = self._load_model(WhisperModel, ctx)
@@ -209,14 +219,14 @@ class FasterWhisper(Engine):
                 return retry_once(lambda: load("small"), "whisper model download (Hugging Face)")
             except Exception as e:  # noqa: BLE001
                 if not mirror:
-                    raise EngineUnavailable(f"model download failed twice ({str(e)[:120]}; {ALLOWLIST_HINT})") from e
+                    raise EngineError("no_network", f"model download failed twice ({str(e)[:120]}; {ALLOWLIST_HINT})") from e
                 log(f"Hugging Face download failed ({str(e)[:80]}); using the model mirror on GitHub")
         if not mirror:
-            raise EngineUnavailable("whisper model download blocked (huggingface.co)")
+            raise EngineError("no_network", "whisper model download blocked (huggingface.co)")
         try:
             d = resources.fetch(MIRROR_ID)
         except NveError as e:
-            raise EngineUnavailable(str(e)) from e
+            raise EngineError("no_network", str(e)) from e
         os.environ["NVE_WHISPER_MODEL"] = str(d)
         return load(str(d))
 
@@ -236,7 +246,7 @@ def wav_float32(path: Path):
     import numpy as np
     with wave.open(str(path), "rb") as w:
         if w.getsampwidth() != 2 or w.getframerate() != 16000 or w.getnchannels() != 1:
-            raise EngineFailed("expected 16 kHz mono 16-bit WAV")
+            raise EngineError("bad_input", "expected 16 kHz mono 16-bit WAV")
         data = w.readframes(w.getnframes())
     return np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
 

@@ -2,8 +2,9 @@
 
 ## Install (once per account)
 
-Install the **shell skill** (`shells/nve/SKILL.md`, steps in `INSTALL.md`). It loads the `stable` branch of the
-repo in each conversation. Fallback: upload `nve-cloud-<edition>-<version>.zip` (`build/pack.py`) in
+Install the **shell skill** (`shells/nve/SKILL.md`, steps in `INSTALL.md`). In each conversation it loads the
+current release tag named by the repo's `channel` branch, falling back to the previous release or the copy
+that ran last time. Fallback: upload `nve-cloud-<edition>-<version>.zip` (`build/pack.py`) in
 Settings → Capabilities → Skills.
 
 ## Network allowlist (once per account)
@@ -15,7 +16,8 @@ The sandbox may only reach allowed domains. nve needs:
 | `api.elevenlabs.io` | Scribe transcripts (with an ElevenLabs key) |
 | `huggingface.co`, `*.huggingface.co`, `*.hf.co` | whisper model files (transcripts without a key) |
 
-`nve doctor` on cloud checks these and marks a blocked host `BLOCKED`. Then tell the user (in their language):
+Sound effects are downloaded from `registry.npmjs.org` the first time a render needs one. It is a package host,
+reachable without adding it. `nve doctor` on cloud checks these and marks a blocked host `BLOCKED`. Then tell the user (in their language):
 
 1. Open **claude.ai in a web browser or the desktop app**. The iOS app's Settings → Capabilities has no
    "Additional allowed domains" field.

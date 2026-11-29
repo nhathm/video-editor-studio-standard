@@ -1,5 +1,6 @@
 """Asset lookup. An asset ref is one of:
-    lib:<type>/<name>     searched in: workspace custom/ -> workspace library/ -> pro/packs -> packs
+    lib:<type>/<name>     searched in: workspace custom/ -> workspace library/ -> pro/packs -> packs ->
+                          resources fetched on demand (RESOURCE_PACKS, e.g. the Pixabay SFX, ADR 047)
     emoji:<codepoint>     Noto animated emoji (Lottie JSON)
     <relative path>       relative to the project folder
     <absolute path>
@@ -10,13 +11,36 @@ from __future__ import annotations
 import urllib.request
 from pathlib import Path
 
+from nve import edition
 from nve.paths import INSTALL_ROOT, PRO_ROOT, NveError
 from nve.util import log
 
 EXTS = {"sfx": (".mp3", ".wav", ".m4a"), "bgm": (".wav", ".mp3", ".m4a"), "img": (".png", ".jpg", ".jpeg", ".webp"),
         "font": (".ttf", ".otf", ".woff2"), "lottie": (".json",)}
 PACK_DIRS = {"sfx": ["sfx", "sfx-extra"], "bgm": ["bgm"], "img": ["img"], "lottie": ["emoji-noto"]}
+# Asset sets nve may use but must not ship: listed in resources.json, fetched the first time one is needed.
+RESOURCE_PACKS = {"sfx": ["sfx-pixabay"]}
 NOTO_URL = "https://fonts.gstatic.com/s/e/notoemoji/latest/{cp}/lottie.json"
+
+
+def _resource_files(typ: str) -> dict[str, tuple[str, str]]:
+    """name -> (resource id, file name) for the on-demand sets of this type."""
+    from nve import resources
+    out: dict[str, tuple[str, str]] = {}
+    for rid in RESOURCE_PACKS.get(typ, []):
+        for fname in (resources.catalog().get(rid) or {}).get("files", {}):
+            if Path(fname).suffix.lower() in EXTS.get(typ, ()):
+                out.setdefault(Path(fname).stem, (rid, fname))
+    return out
+
+
+def _from_resource(typ: str, name: str) -> Path | None:
+    from nve import resources
+    hit = _resource_files(typ).get(Path(name).stem)
+    if not hit:
+        return None
+    rid, fname = hit
+    return resources.fetch(rid) / fname
 
 
 def _search(dirs: list[Path], name: str, exts: tuple[str, ...]) -> Path | None:
@@ -32,15 +56,18 @@ def _search(dirs: list[Path], name: str, exts: tuple[str, ...]) -> Path | None:
     return None
 
 
-def resolve(ref: str, project_dir: Path | None = None, workspace: Path | None = None, tier: str = "pro") -> Path:
+def resolve(ref: str, project_dir: Path | None = None, workspace: Path | None = None) -> Path:
     if ref.startswith("lib:"):
         typ, _, name = ref[4:].partition("/")
         dirs: list[Path] = []
         if workspace:
             dirs += [workspace / "custom" / typ, workspace / "library" / typ]
-        packs = [PRO_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])] if tier == "pro" else []
+        packs = [PRO_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])] if edition.has("pro_assets") else []
         packs += [INSTALL_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])]
         p = _search(dirs + packs, name, EXTS.get(typ, ()))
+        if p:
+            return p
+        p = _from_resource(typ, name)   # raises NveError when it cannot be fetched
         if p:
             return p
         raise NveError(f"Asset not found: {ref}")
@@ -72,22 +99,23 @@ def emoji(cp: str, workspace: Path | None) -> Path:
         raise NveError(f"Noto emoji {cp} unavailable ({e}). It may have no animated version: pick another emoji.") from e
 
 
-def list_assets(typ: str, workspace: Path | None, tier: str = "pro", detail: bool = False):
+def list_assets(typ: str, workspace: Path | None, detail: bool = False):
     if detail and typ == "bgm":
-        return bgm_catalog(workspace, tier)
+        return bgm_catalog(workspace)
     names: set[str] = set()
     dirs = ([workspace / "custom" / typ, workspace / "library" / typ] if workspace else [])
-    dirs += ([PRO_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])] if tier == "pro" else [])
+    dirs += ([PRO_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])] if edition.has("pro_assets") else [])
     dirs += [INSTALL_ROOT / "packs" / d for d in PACK_DIRS.get(typ, [typ])]
     for d in dirs:
         if d.is_dir():
             for f in d.iterdir():
                 if f.suffix.lower() in EXTS.get(typ, ()) or f.is_dir():
                     names.add(f.stem)
+    names |= set(_resource_files(typ))   # fetched when first used
     return sorted(names)
 
 
-def bgm_catalog(workspace: Path | None, tier: str = "pro") -> list[dict]:
+def bgm_catalog(workspace: Path | None) -> list[dict]:
     """Every usable music track with its mood tags, source and whether a credit line is required."""
     import json
     out = []
@@ -97,7 +125,7 @@ def bgm_catalog(workspace: Path | None, tier: str = "pro") -> list[dict]:
         for k, t in m["tracks"].items():
             out.append({"ref": f"lib:bgm/{k}", "title": t["title"], "mood": t["mood"], "tempo": t.get("tempo"),
                         "source": "bundled (Kevin MacLeod, CC BY 4.0)", "credit_required": True})
-    if tier == "pro":
+    if edition.has("pro_assets"):
         for f in sorted((PRO_ROOT / "packs" / "bgm").glob("*")) if (PRO_ROOT / "packs" / "bgm").is_dir() else []:
             if f.suffix.lower() in EXTS["bgm"]:
                 out.append({"ref": f"lib:bgm/{f.stem}", "title": f.stem, "mood": ["acoustic", "nhẹ nhàng", "sức khoẻ"],

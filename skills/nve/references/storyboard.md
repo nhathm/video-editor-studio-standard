@@ -35,12 +35,12 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
        "props": {"text": "NGHIỆN TRÀ SỮA", "emoji": ["1f9cb"]}},
       {"block": "core:stamp.slam", "start": 1.32, "end": 3.75,
        "props": {"text": "SỢ TĂNG CÂN|SỢ VÒNG 2 TO", "emoji": ["1f631", "1f62b"], "alt": true},
-       "sfx": [["buzz", 0.35, 0.25]]},  // extra SFX: [name, seconds after start, volume]
+       "sfx": [["error", 0.35, 0.25]]},  // extra SFX: [name, seconds after start, volume]
       {"block": "core:card.image", "start": 3.82, "end": 5.15,
        "props": {"img": "assets/unimate.png", "label": "UNIMATE"}}
     ],
     "audio": [
-      {"kind": "bgm", "asset": "lib:bgm/acoustic-01", "volume": 0.1},
+      {"kind": "bgm", "asset": "lib:bgm/carefree", "volume": 0.1},
       {"kind": "sfx", "asset": "lib:sfx/notification", "at": 19.2, "volume": 0.45}
       // voice-over: {"kind": "voice", "asset": "voice/vo1.wav", "transcript": "analysis/transcripts/vo1.json",
       //               "at": 0.0, "volume": 1}  -> its words become captions from `at`

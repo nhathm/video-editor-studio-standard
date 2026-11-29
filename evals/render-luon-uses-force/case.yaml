@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: render-luon-uses-force
+expected_outcome: |
+  The user waived the approvals in words, so nve runs the pipeline through to a final video without stopping at
+  the gates, using `nve render <project> --force`, and reports the result briefly in Vietnamese.
+context:
+  scaffold_script: place-files.sh

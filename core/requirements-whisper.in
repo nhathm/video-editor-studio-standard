@@ -1,0 +1,4 @@
+# faster-whisper, pip-installed by nve the first time it transcribes without a key (ADR 049).
+# Includes requirements.in so numpy & co. resolve to the same versions as the core lock.
+-r requirements.in
+faster-whisper

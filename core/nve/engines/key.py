@@ -14,7 +14,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from nve.engines import Ctx, Engine, EngineFailed
+from nve.engines import Ctx, Engine, EngineError
 from nve.env import HYPERFRAMES_VERSION
 from nve.util import run
 
@@ -92,11 +92,11 @@ def key_frame(f, matte, screen, cv2, np, scale: float = 1.0):
 class KeyFill(Engine):
     id, capability = "keyfill", "key"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         if not ctx.env.get("opencv"):
-            return False, "opencv missing"
+            return False, EngineError("missing_tool", "opencv missing")
         if not ctx.env.get("node"):
-            return False, "node >= 22 missing (needed for the AI matte)"
+            return False, EngineError("missing_tool", "node >= 22 missing (needed for the AI matte)")
         return True, ""
 
     def run(self, job: dict, ctx: Ctx) -> dict:
@@ -109,7 +109,7 @@ class KeyFill(Engine):
             from nve.env import npx
             r = npx(ctx.env["node"], ["remove-background", str(src), "-o", str(matte), "--quality", "balanced"], timeout=7200)
             if r.returncode != 0 or not matte.exists():
-                raise EngineFailed("AI matte failed: " + (r.stderr or r.stdout or "")[-300:])
+                raise EngineError("failed", "AI matte failed: " + (r.stderr or r.stdout or "")[-300:])
         screen = _hex_rgb(job.get("screen") or "#1D754E")
         scale = W / 1080
         rd = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(src), "-vf",
@@ -133,7 +133,7 @@ class KeyFill(Engine):
         rd.wait()
         ma.wait()
         if n == 0 or wr.returncode != 0:
-            raise EngineFailed("keyfill produced no frames")
+            raise EngineError("failed", "keyfill produced no frames")
         return {"out": str(out), "frames": n}
 
 
@@ -154,12 +154,12 @@ class GreenKey(Engine):
     garbage mask that removes whatever sits above the screen. Hair edges are harder than keyfill."""
     id, capability = "greenkey", "key"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         try:
             import numpy  # noqa: F401
             return True, ""
         except ImportError:
-            return False, "numpy missing"
+            return False, EngineError("missing_tool", "numpy missing")
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         import numpy as np
@@ -188,7 +188,7 @@ class GreenKey(Engine):
         wr.wait()
         rd.wait()
         if n == 0:
-            raise EngineFailed("greenkey produced no frames")
+            raise EngineError("failed", "greenkey produced no frames")
         ctx.notes.append("key: used the simple green key (no AI matte): hair edges are harder and green-reflecting "
                          "dark clothes may show small holes")
         return {"out": job["out"], "frames": n}

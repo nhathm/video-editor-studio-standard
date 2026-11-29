@@ -9,7 +9,8 @@ import os
 import shutil
 from pathlib import Path
 
-from nve.engines import Ctx, Engine, EngineFailed
+from nve import encode
+from nve.engines import Ctx, Engine, EngineError
 from nve.env import HYPERFRAMES_VERSION
 from nve.paths import INSTALL_ROOT
 from nve.compose_plan import plain, rich
@@ -322,7 +323,7 @@ def write_project(plan: dict, motion: Path) -> None:
             dst = A / "img" / f"frame{i}.mp4"
             run(["ffmpeg", "-v", "error", "-y", "-ss", f"{f['in']:.3f}", "-t", f"{en - st + 0.1:.3f}", "-i", f["src"], "-an",
                  "-vf", f"scale={f['w']}:{f['h']}:force_original_aspect_ratio=increase,crop={f['w']}:{f['h']},fps={plan['fps']},format=yuv420p",
-                 "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", str(dst)])
+                 *encode.INTERMEDIATE, str(dst)])
             media = (f'<video id="frv{i}" class="clip frm" src="assets/img/{dst.name}" data-start="{st:.3f}" data-duration="{en - st:.3f}" '
                      f'data-track-index="{40 + i}" muted></video>')
         else:
@@ -427,8 +428,8 @@ def level_audio(video: Path, target: float = -14.0) -> None:
 class HyperFrames(Engine):
     id, capability = "hyperframes", "compose"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
-        return (True, "") if ctx.env.get("node") else (False, "node >= 22 not found")
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
+        return (True, "") if ctx.env.get("node") else (False, EngineError("missing_tool", "node >= 22 not found"))
 
     def _cli(self, ctx: Ctx, *args: str, timeout: float = 3600):
         from nve.env import npx
@@ -440,7 +441,7 @@ class HyperFrames(Engine):
             motion.mkdir(parents=True, exist_ok=True)
             r = self._cli(ctx, "init", str(motion), "--example", "blank", "--non-interactive", "--skip-skills", timeout=300)
             if r.returncode != 0:
-                raise EngineFailed("hyperframes init failed: " + (r.stderr or r.stdout)[-300:])
+                raise EngineError("failed", "hyperframes init failed: " + (r.stderr or r.stdout)[-300:])
         write_project(job["plan"], motion)
         r = self._cli(ctx, "check", str(motion), "--json", timeout=300)
         try:
@@ -449,20 +450,20 @@ class HyperFrames(Engine):
             chk = {}
         errs = [x for x in (chk.get("errors") or chk.get("issues") or []) if (x.get("severity", "error") == "error")] if isinstance(chk, dict) else []
         if r.returncode != 0 and errs:
-            raise EngineFailed("hyperframes check: " + "; ".join(str(e.get("message", e))[:120] for e in errs[:5]))
+            raise EngineError("failed", "hyperframes check: " + "; ".join(str(e.get("message", e))[:120] for e in errs[:5]))
         if job.get("snapshot_at"):
             out_dir = Path(job["snapshot_dir"])
             out_dir.mkdir(parents=True, exist_ok=True)
             at = ",".join(f"{t:.2f}" for t in job["snapshot_at"])
             r = self._cli(ctx, "snapshot", str(motion), "--at", at, "--no-end", "--keep", "-o", str(out_dir), timeout=900)
             if r.returncode != 0:
-                raise EngineFailed("hyperframes snapshot failed: " + (r.stderr or r.stdout)[-400:])
+                raise EngineError("failed", "hyperframes snapshot failed: " + (r.stderr or r.stdout)[-400:])
             shots = sorted(out_dir.glob("at-*.png"), key=lambda p: float(p.stem[3:].rstrip("s")))
             return {"stills": [str(p) for p in shots]}
         out = Path(job["out"])
         r = self._cli(ctx, "render", str(motion), "-o", str(out), "--skill", "nve", timeout=7200)
         if r.returncode != 0 or not out.exists():
-            raise EngineFailed("hyperframes render failed: " + (r.stderr or r.stdout)[-400:])
+            raise EngineError("failed", "hyperframes render failed: " + (r.stderr or r.stdout)[-400:])
         level_audio(out)
         return {"out": str(out), "project": str(motion)}
 

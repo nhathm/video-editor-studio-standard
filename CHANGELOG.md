@@ -2,6 +2,46 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.7 — 2026-11-29 (fix)
+- macOS: Homebrew's `ffmpeg` has no subtitles support (libass) since version 9, so the ffmpeg render engine, the
+  fallback when Node is missing, stopped working after `brew upgrade`. Setup now installs Homebrew's `ffmpeg-full`
+  when needed, and nve uses it automatically (it is not on PATH by itself). `nve doctor` says how to fix a missing
+  libass (ADR 053).
+
+## 1.0.6 — 2026-11-29 (refactor, no new features)
+- The edition is read in one place (`nve.edition`, ADR 046). Every install carries `EDITION.json` (the Pro repo
+  too); a missing or unreadable file means Free, so a copy without it never shows Pro content. The cloud zips
+  and the public exports take their file lists from `editions/*.json` only.
+- claude.ai: the shell skill now loads the current **release tag** (named by the `channel` branch) instead of the
+  latest commit on `stable`. It checks that the new copy runs before using it, otherwise it uses the previous release or
+  the copy that ran last time. Reinstall the shell skill once to get this (ADR 045).
+- Claude Code: the plugin installs the current release tag.
+- Sound effects are no longer stored in the repos: nve downloads them (about 8 MB, once per computer or chat)
+  from the npm package that publishes them, checks every file, and uses them as before. Without network, renders
+  simply have no sound effects (ADR 047).
+- Pro: 7 sound effects of unknown licence and one music track that may not be redistributed are removed.
+- Tests: two golden end-to-end renders (a talking head with speech cuts, captions and a cover; a photo slideshow
+  with a crossfade, a cut effect, a hook title, a stamp and music) compared on duration, loudness and frames; the
+  engine fallback chain; `pytest` runs from the repo root. Skill evals (3 workflow cases, 10 trigger queries) live
+  in `evals/`.
+- Engine failures now carry a code (`no_network`, `no_key`, `missing_tool`, `bad_input`, `failed`, `crashed`…) and
+  a plain hint, so Claude can say what went wrong without showing an error trace. When an engine crashes on a bug
+  and nve falls back to another one, it is counted and `nve doctor` shows it. The jobs and results of the four
+  engine sockets have written contracts, checked in every test run (ADR 048).
+- Better picture: the cut is now kept near-lossless, so the video is compressed once, in the final render. The
+  cover at the start is added without compressing the video again. A render frees its cut segments once QC passes,
+  and `nve clean <project>` frees the rest of the scratch files (renders are kept) (ADR 051).
+- Google Drive: when Google stops accepting the sign-in that the transfer tool (rclone) uses, nve now says so in one
+  plain sentence and suggests working with local files, instead of asking to sign in again. `nve doctor --deep`
+  shows the Drive state (ADR 052).
+- The skill description is the same in the shell and the full skill (green screen was missing in the full one).
+- Setup installs exact, hash-checked versions of nve's Python packages (the ones the tests run on), and so does
+  the first use of faster-whisper. A computer those versions do not support (macOS 12, an Intel Mac on macOS 13)
+  gets the newest compatible ones, as before. yt-dlp (reference style) is pinned too; `nve update-ytdlp` upgrades it
+  when a site changed.
+- Releases: GitHub Actions runs the tests on every push, and `build/release.py` only tags a commit whose tests are
+  green. A bad release can be rolled back with one push.
+
 ## 1.0.5 — 2026-11-29
 - **Standard** is released again, next to Free (same features for now).
 - Automatic captions where Hugging Face is blocked (e.g. claude.ai without the extra allowed domains): the

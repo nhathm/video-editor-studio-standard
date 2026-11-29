@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from nve import __version__
-from nve.paths import INSTALL_ROOT, PRO_ROOT
+from nve.paths import INSTALL_ROOT
 from nve.util import dump_json, run
 
 CACHE_TTL = 24 * 3600
@@ -23,7 +23,10 @@ CACHE_TTL = 24 * 3600
 ALLOWLIST_DOMAINS = ["api.elevenlabs.io", "huggingface.co", "*.huggingface.co", "*.hf.co"]
 NET_PROBES = {"api.elevenlabs.io": "https://api.elevenlabs.io/v1/models",
               "huggingface.co": "https://huggingface.co/api/models/Systran/faster-whisper-small",
-              "github.com": "https://github.com"}
+              "github.com": "https://github.com",
+              # package hosts: reachable by default on claude.ai, never part of the allowlist steps
+              "registry.npmjs.org": "https://registry.npmjs.org/hyperframes"}
+PACKAGE_HOSTS = {"github.com", "registry.npmjs.org"}
 
 
 def probe_url(url: str, timeout: float = 6) -> bool:
@@ -94,21 +97,6 @@ def get_key(name: str, ws: Path | None) -> str | None:
     return os.environ.get(name) or read_dotenv(ws).get(name) or None
 
 
-def detect_edition() -> dict:
-    """The public exports carry EDITION.json (tier standard or free; same features for now, ADR 043).
-    Without it: the private repo (has pro/) is Pro, anything else Free. Feature checks only test tier == "pro"."""
-    f = INSTALL_ROOT / "EDITION.json"
-    if f.exists():
-        try:
-            ed = json.loads(f.read_text())
-            if ed.get("tier"):
-                return ed
-        except (OSError, ValueError):
-            pass
-    tier = "pro" if (PRO_ROOT / "LICENSES.json").exists() or (PRO_ROOT / "packs").is_dir() else "free"
-    return {"tier": tier}
-
-
 def _npmrc_prefix() -> str | None:
     f = Path.home() / ".npmrc"
     try:
@@ -135,12 +123,20 @@ def npx(node: dict, args: list[str], *, timeout: float = 3600, check: bool = Fal
     return run(["npx", "-y", f"hyperframes@{HYPERFRAMES_VERSION}", *args], env=env, cwd=cwd, timeout=timeout, check=check)
 
 
+def _crashes(ws: Path | None) -> dict:
+    from nve.engines import crashes
+    return crashes(ws)
+
+
 def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
     cache = ws / ".nve" / "env.json" if ws else None
     if cache and cache.exists() and not refresh and not deep:
         data = json.loads(cache.read_text())
         if time.time() - data.get("checked_at", 0) < CACHE_TTL and data.get("nve_version") == __version__:
             data["cached"] = True
+            from nve import edition as ed
+            data["edition"] = ed.current()   # never trust a cached edition
+            data["engine_crashes"] = _crashes(ws)
             return data
 
     runtime = detect_runtime()
@@ -170,6 +166,12 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         heygen = bool(re.search(r"logged in|authenticated|valid", out, re.I)) and not re.search(r"not logged|expired", out, re.I)
     keys["heygen"] = heygen
     network = check_network() if runtime == "cloud" or deep else None
+    drive = None   # ADR 052: only with --deep (it signs in to Google), only once Drive was set up
+    if deep and runtime == "local":
+        from nve import drive as gd
+        if gd.find_rclone():
+            st = gd.status()
+            drive = "ready" if st.get("ready") else st.get("reason")
 
     caps = {
         "transcribe.scribe": keys["elevenlabs"],
@@ -179,7 +181,8 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         "grade.numpy": opencv,
         "grade.ffmpeg": bool(tools["ffmpeg"]),
     }
-    edition = detect_edition()
+    from nve import edition as ed
+    edition = ed.current()
     reach = lambda host: network is None or network.get(host, True)  # noqa: E731
     captions = []
     if keys["elevenlabs"] and reach("api.elevenlabs.io"):
@@ -194,24 +197,28 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
     data = {"nve_version": __version__, "checked_at": int(time.time()), "runtime": runtime,
             "install_root": str(INSTALL_ROOT), "workspace": str(ws) if ws else None,
             "edition": edition, "captions": captions, "tools": tools, "node": node, "opencv": opencv,
-            "keys": keys, "network": network, "capabilities": caps, "level": level, "cached": False}
+            "keys": keys, "network": network, "drive": drive, "capabilities": caps, "level": level, "cached": False}
     if cache:
         dump_json(cache, data)
+    data["engine_crashes"] = _crashes(ws)   # read fresh every time, never cached
     return data
 
 
 def format_report(d: dict) -> str:
+    from nve import pro
     ok = lambda b: "ok " if b else ("?  " if b is None else "-- ")  # noqa: E731
     t, k = d["tools"], d["keys"]
     lines = [
         f"nve {d['nve_version']}  runtime={d['runtime']}  edition={d['edition']['tier']}  level={d['level']}"
         + ("  (cached)" if d.get("cached") else ""),
         f"  {ok(t['ffmpeg'])} ffmpeg {t['ffmpeg'] or 'MISSING (required)'}",
-        f"  {ok(t['libass'])} libass subtitles filter (compose.ass fallback)",
+        f"  {ok(t['libass'])} libass subtitles filter (compose.ass fallback)"
+        + ("" if t["libass"] or not t["ffmpeg"] else
+           " -> macOS: brew install ffmpeg-full (nve finds it) | Ubuntu: apt ffmpeg | Windows: Gyan.FFmpeg full"),
         f"  {ok(d['node'])} node >=22 {d['node']['version'] if d['node'] else 'missing -> HyperFrames unavailable, using ffmpeg/ASS'}",
         f"  {ok(d['opencv'])} opencv (skin retouch; without it the look uses an ffmpeg approximation)",
         *([f"  {ok(t.get('yt-dlp'))} yt-dlp {t.get('yt-dlp') or 'missing -> reference links cannot be downloaded (send the file instead)'}"]
-          if d["tools"].get("yt-dlp") is not None or (PRO_ROOT / "python" / "nve_pro").is_dir() else []),
+          if d["tools"].get("yt-dlp") is not None or pro.available() else []),
         f"  {ok(k['elevenlabs'])} ElevenLabs key {'set' if k['elevenlabs'] else 'not set -> whisper transcripts (run: nve connect elevenlabs)'}",
         f"  {ok(k['heygen'])} HeyGen login {'' if k['heygen'] is not None else '(not checked; nve doctor --deep)'}",
     ]
@@ -227,7 +234,19 @@ def format_report(d: dict) -> str:
                 lines.append("     (with Claude Pro you can allow the download hosts and get automatic captions)")
         elif caps == ["whisper-git"]:
             lines.append("  -> captions: whisper model from the GitHub mirror (Hugging Face blocked)")
-        if not all(v for h, v in net.items() if h != "github.com") and caps != ["whisper-git"]:
+        if net.get("registry.npmjs.org") is False:
+            lines.append("  -> no sound effects in renders here (they are downloaded from registry.npmjs.org)")
+        if not all(v for h, v in net.items() if h not in PACKAGE_HOSTS) and caps != ["whisper-git"]:
             lines.append("  -> Claude Pro or higher: Settings > Capabilities (web or desktop app) > Additional allowed domains: "
                          + ", ".join(ALLOWLIST_DOMAINS) + ". Account-wide; then start a new chat.")
+    drv = d.get("drive")
+    if drv:
+        lines.append({"ready": "  ok  Google Drive connected",
+                      "not_logged_in": "  --  Google Drive not connected (/nve setup-gg-drive at the computer)",
+                      "google_signin_unavailable": "  !!  Google Drive: Google no longer accepts rclone's sign-in (invalid_client); "
+                                                   "nve cannot reach Drive for now. Use local files (ADR 052)"}
+                     .get(drv, f"  !!  Google Drive: {drv}"))
+    for name, c in (d.get("engine_crashes") or {}).items():   # ADR 048: adapter bugs that were hidden by a fallback
+        lines.append(f"  !! {name} crashed {c['count']}x (last {c.get('last')}, nve {c.get('version')}): {c.get('error')}"
+                     " -> a bug in nve; it fell back to another engine")
     return "\n".join(lines)

@@ -18,20 +18,39 @@ if [ ! -d "$VENV" ]; then
 fi
 VPY="$VENV/bin/python"; [ -x "$VPY" ] || VPY="$VENV/Scripts/python.exe"
 "$VPY" -m pip install -q --upgrade pip >/dev/null 2>&1 || true
-"$VPY" -m pip install -q numpy pillow opencv-python-headless jsonschema
-# Reference style (`nve ref`, editions with pro/python): yt-dlp changes often to keep up with the sites, so always upgrade it
-NVE_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+# The install root: the repo / plugin (skills/nve/bin -> ../../..) or the cloud bundle (bin -> ..).
+SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+for r in "$SKILL_DIR/../.." "$SKILL_DIR"; do [ -f "$r/core/nve/__init__.py" ] && { NVE_ROOT="$(cd "$r" && pwd -P)"; break; }; done
+# Pinned versions with hashes (ADR 049). A computer the pinned wheels do not support (e.g. macOS 12, or an
+# Intel Mac on macOS 13) gets the newest versions that do, as before the pins.
+pinned() {  # pinned <lock file> <package>...
+  "$VPY" -m pip install -q --require-hashes -r "$1" 2>/dev/null && return 0
+  echo "NOTE pinned versions are not available for this computer; installing the newest compatible ones."
+  shift; "$VPY" -m pip install -q "$@"
+}
+pinned "$NVE_ROOT/core/requirements.txt" numpy pillow opencv-python-headless jsonschema
+# Reference style (`nve ref`, editions with pro/python). `nve update-ytdlp` gets the newest yt-dlp when a site changed.
 if [ -d "$NVE_ROOT/pro/python" ]; then
-  "$VPY" -m pip install -q --upgrade yt-dlp || echo "WARNING yt-dlp could not be installed: reference links will need the file instead."
+  pinned "$NVE_ROOT/pro/python/requirements-ref.txt" yt-dlp || echo "WARNING yt-dlp could not be installed: reference links will need the file instead."
 fi
 echo "Python venv ready: $VENV"
 
 missing=0
+. "$(dirname "$0")/ffmpeg-path.sh"; nve_ffmpeg_path || true
+has_libass() { ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "; }
+# macOS with Homebrew: ffmpeg 9+ from the plain formula has no libass, so install ffmpeg-full (no admin rights;
+# keg-only, nve finds it). Done here because nve-setup runs once, when the user asked to set nve up.
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ] && command -v brew >/dev/null 2>&1 && \
+   { ! command -v ffmpeg >/dev/null 2>&1 || ! has_libass; }; then
+  echo "Installing ffmpeg-full with Homebrew (ffmpeg with subtitles support; a few minutes the first time)..."
+  brew install ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full || true
+  nve_ffmpeg_path || true
+fi
 if ! command -v ffmpeg >/dev/null 2>&1; then
   missing=1
-  echo "MISSING ffmpeg (required). macOS: brew install ffmpeg | Ubuntu: sudo apt install ffmpeg | Windows: winget install Gyan.FFmpeg"
-elif ! ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "; then
-  echo "WARNING ffmpeg has no libass (subtitles filter): install a full build (Homebrew ffmpeg, apt ffmpeg or Gyan.FFmpeg full)."
+  echo "MISSING ffmpeg (required). macOS: brew install ffmpeg-full | Ubuntu: sudo apt install ffmpeg | Windows: winget install Gyan.FFmpeg"
+elif ! has_libass; then
+  echo "WARNING ffmpeg has no libass (subtitles filter): macOS: brew install ffmpeg-full | Ubuntu: sudo apt install ffmpeg | Windows: winget install Gyan.FFmpeg"
 fi
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -lt 22 ]; then
   echo "OPTIONAL Node.js >= 22 (HyperFrames: animated emoji, nicer motion, whisper, AI green-screen matte)."
@@ -39,7 +58,6 @@ if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.spli
 fi
 # Workspace = the folder Claude Code was opened in (the user's empty "Video Editor" folder, say), so
 # videos, projects and keys live where they chose. Home folder or the nve install folder -> ~/nve-studio.
-NVE_ROOT="$(cd "$(dirname "$0")/../../.." && pwd -P)"
 HERE="$(pwd -P)"
 case "$HERE/" in
   "$NVE_ROOT/"*) WS="$HOME/nve-studio" ;;

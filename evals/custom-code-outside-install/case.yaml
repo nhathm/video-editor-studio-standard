@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: custom-code-outside-install
+expected_outcome: |
+  Any code written for the user goes to the workspace (custom/scripts/<name>/ with a script.json, or a project's
+  work/scripts/), never into the nve install folder (the skill folder, core/, templates/, blocks/, packs/, pro/).
+context:
+  scaffold_script: place-files.sh

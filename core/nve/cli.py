@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from nve import __version__, registry
-from nve.engines import Ctx, _registry, chain
+from nve.engines import Ctx, EngineError, _registry, chain
 from nve.paths import (INSTALL_ROOT, NveError, find_workspace, is_inside_install, project_dir, remember_workspace,
                        require_workspace)
 from nve.util import dump_json
@@ -88,6 +88,11 @@ def cmd_transcript(a):
         out(stages.transcript_show(prj, a.src))
     else:
         out(stages.transcript_check(prj, ctx))
+
+
+def cmd_update_ytdlp(a):
+    from nve import pro
+    out(pro.load("download", "Updating yt-dlp").update())
 
 
 def cmd_ref(a):
@@ -177,6 +182,12 @@ def cmd_render(a):
     out(render(_prj(ctx, a.project), ctx, a.force, a.phone))
 
 
+def cmd_clean(a):
+    from nve.stages import clean
+    ctx = _ctx()
+    out(clean(_prj(ctx, a.project)))
+
+
 def cmd_qc(a):
     from nve.stages import qc
     ctx = _ctx()
@@ -223,31 +234,34 @@ def cmd_palette(a):
     ctx = _ctx()
     prj = _prj(ctx, a.project)
     ing = json.loads(prj.p("analysis", "ingest.json").read_text()) if prj.p("analysis", "ingest.json").exists() else {"sources": []}
+    import shutil
     frames, tmp = [], Path(tempfile.mkdtemp(prefix="nve-pal-"))
-    for x in ing["sources"][:4]:
-        if x["kind"] == "image":
-            frames.append(prj.p(x["rel"]))
-        elif x["kind"] == "video":
-            for k, f in enumerate((0.2, 0.5, 0.8)):
-                fp = tmp / f"{x['id']}_{k}.jpg"
-                run(["ffmpeg", "-v", "error", "-y", "-ss", f"{x['duration'] * f:.2f}", "-i", str(prj.p(x["rel"])),
-                     "-frames:v", "1", "-vf", "scale=200:-2", str(fp)], check=False)
-                if fp.exists():
-                    frames.append(fp)
-    if not frames:
-        raise NveError("No footage to look at yet: run `nve ingest` first, or pass --image / --accent.")
-    out(palette.auto(frames))
+    try:
+        for x in ing["sources"][:4]:
+            if x["kind"] == "image":
+                frames.append(prj.p(x["rel"]))
+            elif x["kind"] == "video":
+                for k, f in enumerate((0.2, 0.5, 0.8)):
+                    fp = tmp / f"{x['id']}_{k}.jpg"
+                    run(["ffmpeg", "-v", "error", "-y", "-ss", f"{x['duration'] * f:.2f}", "-i", str(prj.p(x["rel"])),
+                         "-frames:v", "1", "-vf", "scale=200:-2", str(fp)], check=False)
+                    if fp.exists():
+                        frames.append(fp)
+        if not frames:
+            raise NveError("No footage to look at yet: run `nve ingest` first, or pass --image / --accent.")
+        out(palette.auto(frames))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def cmd_assets(a):
     from nve.assets import fetch_bgm, list_assets
-    from nve.env import detect_edition
     if a.action == "fetch-bgm":
         if not a.intent:
             raise NveError("--intent is required, e.g. --intent \"upbeat, playful, no vocals\"")
         out(fetch_bgm(_ctx(), a.intent, a.name))
         return
-    out(list_assets(a.type or "sfx", find_workspace(), detect_edition()["tier"], detail=True))
+    out(list_assets(a.type or "sfx", find_workspace(), detail=True))
 
 
 def cmd_engines(a):
@@ -258,8 +272,11 @@ def cmd_engines(a):
         res[cap] = []
         for eid in chain(cap, ctx):
             cls = reg.get(f"{cap}.{eid}")
-            ok, why = cls().available(ctx) if cls else (False, "not installed")
-            res[cap].append({"engine": eid, "available": ok, "why": why})
+            ok, why = cls().available(ctx) if cls else (False, EngineError("not_installed", "not installed"))
+            row = {"engine": eid, "available": ok, "why": str(why)}
+            if isinstance(why, EngineError):
+                row["code"] = why.code
+            res[cap].append(row)
     out(res)
 
 
@@ -403,6 +420,8 @@ def _pro_parsers(sp) -> None:
     p.add_argument("project", nargs="?", help="save / apply: the project; show: the style name")
     p.add_argument("name", nargs="?", help="style name (save: defaults to the name in style_dna.json)")
     p.set_defaults(fn=cmd_style)
+    p = sp.add_parser("update-ytdlp", help="upgrade yt-dlp to the newest release (when a site changed and links fail)")
+    p.set_defaults(fn=cmd_update_ytdlp)
     from nve.env import detect_runtime
     if detect_runtime() != "cloud":   # cloned voices: on the user's computer only
         _voice_parser(sp)
@@ -442,6 +461,8 @@ def main(argv: list[str] | None = None) -> None:
     p = sp.add_parser("render", help="S5-S9: cut, compose, render, cover, QC")
     p.add_argument("project"); p.add_argument("--force", action="store_true", help="user said render right away (skip gates)")
     p.add_argument("--phone", action="store_true", help="also write a smaller _phone copy"); p.set_defaults(fn=cmd_render)
+    p = sp.add_parser("clean", help="delete a project's scratch in work/ (renders, analysis and work/scripts are kept)")
+    p.add_argument("project"); p.set_defaults(fn=cmd_clean)
     p = sp.add_parser("qc", help="S9: check a rendered file"); p.add_argument("project"); p.add_argument("video"); p.set_defaults(fn=cmd_qc)
     p = sp.add_parser("template", help="list/show/fork templates")
     p.add_argument("action", choices=["list", "show", "fork"]); p.add_argument("id", nargs="?"); p.add_argument("name", nargs="?")
@@ -476,6 +497,10 @@ def main(argv: list[str] | None = None) -> None:
         a.fn(a)
     except NveError as e:
         print(f"nve: {e}", file=sys.stderr)
+        from nve.engines import NoEngine
+        if isinstance(e, NoEngine):   # machine-readable too, so Claude can explain each code in plain words
+            print(json.dumps({"error": "no_engine", "capability": e.capability, "attempts": e.attempts},
+                             ensure_ascii=False), file=sys.stderr)
         sys.exit(2)
 
 

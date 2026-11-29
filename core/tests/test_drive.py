@@ -10,6 +10,12 @@ import pytest
 FAKE_RCLONE = r'''#!/bin/sh
 # minimal rclone stand-in: remote "nve-gdrive:" maps to $FAKE_DRIVE
 d() { echo "$1" | sed "s#^nve-gdrive:#$FAKE_DRIVE/#"; }
+# FAKE_OAUTH=<error>: Google refuses rclone's OAuth client on every sign-in and token refresh (ADR 052)
+if [ -n "$FAKE_OAUTH" ] && [ "$1" != version ] && [ "$1" != listremotes ] && [ "$2" != delete ]; then
+  [ "$1" = config ] && touch "$FAKE_DRIVE/.logged_in"   # rclone may leave a half-made remote
+  echo "Failed to create file system: couldn't fetch token: oauth2: \"$FAKE_OAUTH\" \"Unauthorized\"" >&2
+  exit 1
+fi
 case "$1" in
   version) echo "rclone v0-fake";;
   listremotes) [ -f "$FAKE_DRIVE/.logged_in" ] && echo "nve-gdrive:";;
@@ -27,7 +33,7 @@ print(json.dumps(out))" "$(d "$2")";;
   mkdir) mkdir -p "$(d "$2")";;
   touch) touch "$(d "$2")";;
   deletefile) rm "$(d "$2")";;
-  config) [ "$2" = create ] && touch "$FAKE_DRIVE/.logged_in";;
+  config) case "$2" in create) touch "$FAKE_DRIVE/.logged_in";; delete) rm -f "$FAKE_DRIVE/.logged_in";; esac;;
 esac
 '''
 
@@ -95,6 +101,36 @@ def test_drive_setup_pull_push(fake_drive, monkeypatch):
     assert drive.push(ws, ["nope.mp4"])["reason"] == "file_not_found"
     monkeypatch.setenv("FAKE_OFFLINE", "1")
     assert drive.status()["reason"] == "drive_unreachable"
+
+
+def test_drive_google_refuses_the_rclone_client(fake_drive, monkeypatch, capsys):
+    """ADR 052: when Google retires rclone's shared OAuth client, say so plainly instead of "sign in again"."""
+    drive, drv, ws = fake_drive
+    assert drive.setup(ws)["ok"]
+    (drv / "nve" / "google-raw-input" / "a.mp4").write_bytes(b"a")
+    monkeypatch.setenv("FAKE_OAUTH", "invalid_client")
+    st = drive.status()
+    assert st == {**st, "ok": False, "ready": False, "reason": "google_signin_unavailable"} and "invalid_client" in st["detail"]
+    assert drive.pull(ws)["reason"] == "google_signin_unavailable"
+    assert drive.list_files(ws)["reason"] == "google_signin_unavailable"
+    # status passes, then the transfer itself is refused (the token expired in between)
+    monkeypatch.setattr(drive, "status", lambda: {"ok": True, "ready": True, "rclone": str(drive.RCLONE_LOCAL)})
+    (ws / "x.mp4").write_bytes(b"x")
+    up = drive.push(ws, [str(ws / "x.mp4")])
+    assert up["reason"] == "google_signin_unavailable" and up["pushed"] == []
+    assert "invalid_client" in capsys.readouterr().err      # rclone's own output still reaches the terminal
+
+
+@pytest.mark.parametrize("err,reason", [("invalid_client", "google_signin_unavailable"),
+                                        ("unauthorized_client", "google_signin_unavailable"),
+                                        ("access_denied", "login_refused")])
+def test_drive_setup_refused_leaves_no_half_made_remote(fake_drive, monkeypatch, err, reason):
+    drive, drv, ws = fake_drive
+    monkeypatch.setenv("FAKE_OAUTH", err)
+    res = drive.setup(ws)
+    assert res["reason"] == reason and res["step"] == "login" and not (drv / ".logged_in").exists()
+    monkeypatch.delenv("FAKE_OAUTH")
+    assert drive.status()["reason"] == "not_logged_in"
 
 
 def test_drive_rclone_install_checks_sha256(tmp_path, monkeypatch):
@@ -166,3 +202,12 @@ def test_drive_subfolders(fake_drive):
     by_link = drive.pull(ws, link="https://drive.google.com/file/d/id_Video-1111_IMG_3061_MOV_0123456789/view")
     assert by_link["pulled"] == [str(d_in / "Video-1111" / "IMG_3061.MOV")]
 
+
+
+def test_doctor_report_names_the_drive_state():
+    from nve.env import format_report
+    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "free"}, "level": "L0", "node": None,
+         "opencv": False, "tools": {"ffmpeg": "7", "libass": True}, "keys": {"elevenlabs": False, "heygen": None}}
+    assert "Google Drive" not in format_report(d)
+    assert "no longer accepts rclone's sign-in" in format_report({**d, "drive": "google_signin_unavailable"})
+    assert "Google Drive connected" in format_report({**d, "drive": "ready"})

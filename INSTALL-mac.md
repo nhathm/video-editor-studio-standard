@@ -13,7 +13,7 @@ Tạo một thư mục trống (ví dụ `Video Editor`). Mở app Claude → ta
 Dán vào phiên vừa mở:
 
 ```
-Kiểm tra máy Mac này đã có Git, Python 3.10+ và ffmpeg (bản có libass) chưa. Thiếu cái nào thì cài bằng Homebrew (chưa có Homebrew thì hướng dẫn tôi cài, không tự chạy lệnh cần mật khẩu). Trả lời ngắn: đã có gì, vừa cài gì, còn thiếu gì.
+Kiểm tra máy Mac này đã có Git, Python 3.10+ và ffmpeg (bản có libass: gói Homebrew `ffmpeg-full`) chưa. Thiếu cái nào thì cài bằng Homebrew (chưa có Homebrew thì hướng dẫn tôi cài, không tự chạy lệnh cần mật khẩu). Trả lời ngắn: đã có gì, vừa cài gì, còn thiếu gì.
 ```
 
 ## 3. Cài nve

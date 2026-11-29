@@ -313,7 +313,7 @@ def plan_draft(prj: Project, ctx: Ctx, template_id: str | None = None, strategy:
     ing = json.loads(ing_p.read_text())
     strategy = strategy or ing["suggested_strategy"]
     template_id = template_id or ing["suggested_template"]
-    tpl = registry.resolve(template_id, "template", ctx.workspace, ctx.env.get("edition"))
+    tpl = registry.resolve(template_id, "template", ctx.workspace)
     d = tpl.get("defaults", {})
     o = {**d.get("output", {})}
     first_vid = next((x for x in ing["sources"] if x["kind"] == "video"), None)
@@ -406,7 +406,7 @@ def caption_lines(sb: dict, words: list[dict], dur: float, ctx: Ctx) -> list[str
     if not words or cap.get("block") in (None, "none"):
         return []
     try:
-        blk = registry.resolve(cap["block"], "block", ctx.workspace, ctx.env.get("edition"))
+        blk = registry.resolve(cap["block"], "block", ctx.workspace)
     except NveError:
         return []
     p = compose_plan._props(blk, {k: v for k, v in cap.items() if k != "block"})
@@ -423,7 +423,7 @@ def taste_warnings(sb: dict, duration: float, ctx: Ctx) -> list[str]:
     if not ctx.workspace:
         return []
     try:
-        chain = registry.resolve(sb["template"], "template", ctx.workspace, ctx.env.get("edition")).get("_chain")
+        chain = registry.resolve(sb["template"], "template", ctx.workspace).get("_chain")
     except NveError:
         chain = None
     return taste.check(sb, duration, ctx.workspace, chain)
@@ -483,8 +483,7 @@ def _render_plan(prj: Project, ctx: Ctx, cut_path: Path, scale: float = 1.0, per
         sbx["output"] = {**sb["output"], "width": int(sb["output"]["width"] * scale) // 2 * 2,
                          "height": int(sb["output"]["height"] * scale) // 2 * 2}
     words = json.loads(prj.p("work", "words.json").read_text())
-    tier = ctx.env.get("edition", {}).get("tier", "free")
-    return compose_plan.build(sbx, words, cut_path, duration(cut_path), prj.path, ctx.workspace, tier, person)
+    return compose_plan.build(sbx, words, cut_path, duration(cut_path), prj.path, ctx.workspace, person)
 
 
 def preview(prj: Project, ctx: Ctx, times: list[float] | None = None) -> dict:
@@ -579,15 +578,51 @@ def make_cover(prj: Project, ctx: Ctx, plan: dict, sb: dict, out_jpg: Path, work
     return out_jpg
 
 
-def prepend_cover(cover_jpg: Path, video: Path, out: Path, W: int, H: int, fps: int, seconds: float) -> None:
-    """Put the cover as a still at the start (silent), so it is the first thing seen and the feed thumbnail."""
+def prepend_cover(cover_jpg: Path, video: Path, out: Path, W: int, H: int, fps: int, seconds: float) -> str:
+    """Put the cover as a still at the start (silent), so it is the first thing seen and the feed thumbnail.
+    The cover is encoded as a short clip with the body's codec parameters and joined by stream copy, so the
+    body is not encoded a second time (ADR 051). Returns "copy", or "reencode" when that was not possible."""
+    from nve import encode
+    clip = out.with_name(out.stem + ".cover_clip.mp4")
+    try:
+        if encode.still_clip(cover_jpg, seconds, video, clip) and encode.concat_copy([clip, video], out):
+            return "copy"
+    finally:
+        clip.unlink(missing_ok=True)
     fc = (f"[0:v]scale={W}:{H},fps={fps},format=yuv420p,setsar=1[c];[2:v]fps={fps},format=yuv420p,setsar=1[m];"
           f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo[ca];[2:a]aformat=sample_rates=48000:channel_layouts=stereo[ma];"
           f"[c][ca][m][ma]concat=n=2:v=1:a=1[v][a]")
     run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", f"{seconds:.3f}", "-i", str(cover_jpg),
          "-f", "lavfi", "-t", f"{seconds:.3f}", "-i", "anullsrc=r=48000:cl=stereo", "-i", str(video),
-         "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18", "-preset", "medium",
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)])
+         "-filter_complex", fc, "-map", "[v]", "-map", "[a]", *encode.FINAL, *encode.AAC, "-movflags", "+faststart", str(out)])
+    return "reencode"
+
+
+WORK_KEEP = {"scripts"}   # Claude's one-off code for this project (cli: "projects/<p>/work/scripts/")
+
+
+def _size(p: Path) -> int:
+    if p.is_file():
+        return p.stat().st_size
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+
+
+def clean(prj: Project, only_segments: bool = False) -> dict:
+    """Delete scratch in work/ (cut segments, proxies, WAVs, the motion project, preview scratch).
+    Never touches renders/, analysis/, source/, preview/, storyboard.json or work/scripts/. Everything
+    removed is rebuilt by the next preview or render."""
+    work = prj.p("work")
+    if not work.exists():
+        return {"removed": [], "freed_mb": 0.0}
+    items = [x for x in work.iterdir() if x.name not in WORK_KEEP]
+    if only_segments:
+        items = [x for x in items if x.is_dir() and x.name.startswith("segs_")]
+    freed, removed = 0, []
+    for x in sorted(items):
+        freed += _size(x)
+        shutil.rmtree(x) if x.is_dir() and not x.is_symlink() else x.unlink()
+        removed.append(x.name)
+    return {"removed": removed, "freed_mb": round(freed / 1e6, 1)}
 
 
 def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> dict:
@@ -613,14 +648,18 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
         result["cover"] = str(cj)
         if body != out:
             o = sb["output"]
-            prepend_cover(cj, body, out, o["width"], o["height"], o["fps"], float(cover.get("seconds", 1.0)))
+            result["cover_join"] = prepend_cover(cj, body, out, o["width"], o["height"], o["fps"], float(cover.get("seconds", 1.0)))
             result["cover_prepended_s"] = float(cover.get("seconds", 1.0))
+    if body != out and out.exists():
+        body.unlink(missing_ok=True)
     if phone:
         ph = prj.p("renders", f"{name}_phone.mp4")
         run(["ffmpeg", "-v", "error", "-y", "-i", str(out), "-c:v", "libx264", "-crf", "24", "-preset", "medium",
              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(ph)])
         result["phone"] = str(ph)
     result["qc"] = qc(prj, out, sb)
+    if not result["qc"]["issues"]:   # the segments are only needed to redo this render: free the disk
+        result["cleaned"] = clean(prj, only_segments=True)
     if plan.get("credits"):
         cf = prj.p("renders", f"{name}.credits.txt")
         cf.write_text("\n".join(plan["credits"]) + "\n", encoding="utf-8")

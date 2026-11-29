@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from nve import edition
 from nve.paths import INSTALL_ROOT, PRO_ROOT, NveError
 from nve.util import load_data
 
@@ -42,10 +43,10 @@ def _ns(item_id: str) -> tuple[str, str, str | None]:
     return m.group(1), m.group(2), m.group(3)
 
 
-def _roots(kind: str, workspace: Path | None, edition: dict | None) -> list[tuple[str, Path]]:
+def _roots(kind: str, workspace: Path | None) -> list[tuple[str, Path]]:
     plural = kind + "s"
     roots = [("core", INSTALL_ROOT / plural / "core")]
-    if edition is None or edition.get("tier") == "pro":
+    if edition.has("pro_items"):
         roots.append(("pro", PRO_ROOT / plural))
     if workspace:
         roots.append(("user", workspace / "custom" / plural))
@@ -60,9 +61,9 @@ def _read_manifest(folder: Path, kind: str) -> dict | None:
     return None
 
 
-def scan(kind: str, workspace: Path | None = None, edition: dict | None = None) -> dict[str, Item]:
+def scan(kind: str, workspace: Path | None = None) -> dict[str, Item]:
     found: dict[str, Item] = {}
-    for ns, root in _roots(kind, workspace, edition):
+    for ns, root in _roots(kind, workspace):
         if not root.is_dir():
             continue
         for folder in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -106,14 +107,14 @@ def _major(version: str | None) -> int | None:
     return int(str(version).split(".")[0]) if version else None
 
 
-def resolve(item_id: str, kind: str, workspace: Path | None = None, edition: dict | None = None,
+def resolve(item_id: str, kind: str, workspace: Path | None = None,
             _seen: tuple[str, ...] = ()) -> dict[str, Any]:
     """Return the fully merged data for an id, following `extends` chains."""
     ns, name, want = _ns(item_id)
     bare = f"{ns}:{name}"
     if bare in _seen:
         raise NveError(f"{kind} extends loop: {' -> '.join(_seen + (bare,))}")
-    items = scan(kind, workspace, edition)
+    items = scan(kind, workspace)
     if bare not in items:
         avail = ", ".join(sorted(items)) or "none"
         raise NveError(f"Unknown {kind} '{bare}'. Available: {avail}")
@@ -128,7 +129,7 @@ def resolve(item_id: str, kind: str, workspace: Path | None = None, edition: dic
     patch = data.pop("patch", {}) or {}
     chain = [bare]
     if parent:
-        base = resolve(parent, kind, workspace, edition, _seen + (bare,))
+        base = resolve(parent, kind, workspace, _seen + (bare,))
         base.pop("_path", None)
         chain += base.pop("_chain", [])
         data = deep_merge(base, data)

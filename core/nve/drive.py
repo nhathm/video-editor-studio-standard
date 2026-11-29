@@ -58,15 +58,70 @@ def log(*a) -> None:
 
 
 def _run(cmd: list[str], *, timeout: float | None = None, stream: bool = False) -> tuple[int, str, str]:
-    """(code, stdout, stderr). stream=True passes rclone's progress through to stderr. Never reads stdin."""
+    """(code, stdout, stderr). Never reads stdin. stream=True passes rclone's output (progress, the sign-in link)
+    through to stderr as it comes, and still returns its tail as stderr, so a refused sign-in can be recognised."""
+    if stream:
+        return _run_tee(cmd, timeout)
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, timeout=timeout, text=True,
-                           stdout=subprocess.PIPE, stderr=None if stream else subprocess.PIPE)
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as e:
         return -1, "", str(e)
     except subprocess.TimeoutExpired:
         return -2, "", f"timed out after {timeout:.0f} s"
     return r.returncode, r.stdout or "", r.stderr or ""
+
+
+def _run_tee(cmd: list[str], timeout: float | None) -> tuple[int, str, str]:
+    import collections
+    import threading
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace")
+    except FileNotFoundError as e:
+        return -1, "", str(e)
+    tail: collections.deque[str] = collections.deque(maxlen=60)
+
+    def pump():
+        for line in p.stdout:
+            sys.stderr.write(line)
+            sys.stderr.flush()
+            tail.append(line)
+    t = threading.Thread(target=pump, daemon=True)
+    t.start()
+    try:
+        code = p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        t.join(5)
+        return -2, "", f"timed out after {timeout:.0f} s"
+    t.join(5)
+    return code, "", "".join(tail)
+
+
+# ADR 052: rclone signs in with its own shared Google OAuth client. When Google stops accepting that client,
+# every sign-in and token refresh fails with one of these. It is not the user's fault and signing in again
+# will not help, so say so plainly instead of "run setup again".
+CLIENT_REFUSED = ("invalid_client", "unauthorized_client", "deleted_client", "disabled_client")
+
+
+def _google_refusal(err: str) -> str | None:
+    """The reason code for an OAuth error in rclone's output, else None."""
+    low = (err or "").lower()
+    if any(c in low for c in CLIENT_REFUSED):
+        return "google_signin_unavailable"
+    if "access_denied" in low:   # the user clicked Cancel, or Google blocked the app on its consent screen
+        return "login_refused"
+    return None
+
+
+def _fail(reason: str, err: str = "", **extra) -> dict:
+    """A failure dict; an OAuth refusal in `err` wins over the generic `reason`."""
+    out = {"ok": False, "reason": _google_refusal(err) or reason, **extra}
+    if err.strip():
+        out["detail"] = err.strip()[-400:]
+    return out
 
 
 # ---------- rclone ----------
@@ -179,7 +234,7 @@ def status() -> dict:
                          "--contimeout", "15s", "--timeout", "30s", "--retries", "1"],
                         timeout=CHECK_TIMEOUT)
     if code != 0:
-        return {"ok": False, "ready": False, "reason": "drive_unreachable", "detail": err.strip()[-400:]}
+        return _fail("drive_unreachable", err, ready=False)
     return {"ok": True, "ready": True, "rclone": rc, "drive_input": f"{DRIVE_ROOT}/{IN_DIR}",
             "drive_output": f"{DRIVE_ROOT}/{OUT_DIR}"}
 
@@ -193,15 +248,17 @@ def setup(ws: Path, login_timeout: float = LOGIN_TIMEOUT) -> dict:
         log("A browser window opens on this computer: sign in to Google and click Allow.")
         # rclone serves the OAuth redirect on 127.0.0.1:53682 and opens the browser on THIS machine.
         code, _, err = _run([rc, "config", "create", REMOTE, "drive", "scope=drive"], timeout=login_timeout, stream=True)
+        if code != 0 and _google_refusal(err):   # Google refused the sign-in: leave no half-made remote behind
+            _run([rc, "config", "delete", REMOTE], timeout=20)
+            return _fail("login_failed_or_cancelled", err, step="login")
         if code == -2 or not _has_remote(rc):
             if code == -2:
                 _run([rc, "config", "delete", REMOTE], timeout=20)  # drop a half-made remote
-            return {"ok": False, "step": "login", "reason": "login_timeout" if code == -2 else "login_failed_or_cancelled",
-                    "detail": err.strip()[-300:]}
+            return _fail("login_timeout" if code == -2 else "login_failed_or_cancelled", err, step="login")
     for p in (DRIVE_IN, DRIVE_OUT):
         code, _, err = _run([rc, "mkdir", p], timeout=CHECK_TIMEOUT)
         if code != 0:
-            return {"ok": False, "step": "mkdir", "reason": "drive_unreachable", "detail": err.strip()[-300:]}
+            return _fail("drive_unreachable", err, step="mkdir")
     probe = f"{DRIVE_OUT}/.nve-check"
     if _run([rc, "touch", probe], timeout=CHECK_TIMEOUT)[0] != 0 or _run([rc, "deletefile", probe], timeout=CHECK_TIMEOUT)[0] != 0:
         return {"ok": False, "step": "verify", "reason": "cannot_write_drive"}
@@ -212,9 +269,10 @@ def setup(ws: Path, login_timeout: float = LOGIN_TIMEOUT) -> dict:
 
 def _drive_files(rc: str, ws: Path) -> list[dict] | None:
     """Files of nve/google-raw-input and its subfolders; `name` is the path inside it ("Video-1111/a.mov")."""
-    code, out, _ = _run([rc, "lsjson", DRIVE_IN, "-R", "--files-only", "--max-depth", str(MAX_DEPTH)],
-                        timeout=CHECK_TIMEOUT * 2)
+    code, out, err = _run([rc, "lsjson", DRIVE_IN, "-R", "--files-only", "--max-depth", str(MAX_DEPTH)],
+                          timeout=CHECK_TIMEOUT * 2)
     if code != 0:
+        _LAST_ERR[0] = err
         return None
     local = _snapshot(ws / LOCAL_ROOT / IN_DIR)
     files = sorted((f for f in json.loads(out or "[]") if not _hidden(f.get("Path") or f["Name"])),
@@ -228,6 +286,9 @@ def _drive_files(rc: str, ws: Path) -> list[dict] | None:
     return res
 
 
+_LAST_ERR = [""]   # stderr of the last failed listing, for list_failed
+
+
 def _public(files: list[dict]) -> list[dict]:
     return [{k: v for k, v in f.items() if not k.startswith("_")} for f in files]
 
@@ -238,7 +299,7 @@ def list_files(ws: Path) -> dict:
         return st
     files = _drive_files(st["rclone"], ws)
     if files is None:
-        return {"ok": False, "reason": "list_failed"}
+        return _fail("list_failed", _LAST_ERR[0])
     return {"ok": True, "folder": f"{DRIVE_ROOT}/{IN_DIR}", "files": _public(files)}
 
 
@@ -267,8 +328,9 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None, fold
             import tempfile
             tmp = Path(tempfile.mkdtemp(prefix=".nve-pull-", dir=d_in))
             try:
-                if _run([rc, "backend", "copyid", f"{REMOTE}:", fid, str(tmp) + os.sep, *stats], stream=True)[0] != 0:
-                    return {"ok": False, "reason": "pull_failed"}
+                code, _, err = _run([rc, "backend", "copyid", f"{REMOTE}:", fid, str(tmp) + os.sep, *stats], stream=True)
+                if code != 0:
+                    return _fail("pull_failed", err)
                 got = [q for q in tmp.iterdir() if q.is_file()]
                 if not got:
                     return {"ok": False, "reason": "pull_failed"}
@@ -283,7 +345,7 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None, fold
             return {"ok": False, "reason": "bad_name", "file": folder, "pulled": []}
         files = _drive_files(rc, ws)
         if files is None:
-            return {"ok": False, "reason": "list_failed"}
+            return _fail("list_failed", _LAST_ERR[0])
         names = [f["name"] for f in files if f["name"].startswith(fold + "/")]
         if not names:   # missing, empty, or still uploading
             return {"ok": False, "reason": "folder_not_found", "file": fold, "pulled": [],
@@ -292,7 +354,7 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None, fold
     elif not names:
         files = _drive_files(rc, ws)
         if files is None:
-            return {"ok": False, "reason": "list_failed"}
+            return _fail("list_failed", _LAST_ERR[0])
         if not files:
             return {"ok": False, "reason": "empty", "folder": f"{DRIVE_ROOT}/{IN_DIR}"}
         if len(files) > 1:
@@ -301,7 +363,7 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None, fold
     elif link is None:
         files = _drive_files(rc, ws)
         if files is None:
-            return {"ok": False, "reason": "list_failed"}
+            return _fail("list_failed", _LAST_ERR[0])
         known = {f["name"] for f in files}
         for name in names:
             if _safe_path(name) and name not in known:
@@ -314,8 +376,9 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None, fold
             return {"ok": False, "reason": "bad_name", "file": name, "pulled": pulled}
         (d_in / safe).parent.mkdir(parents=True, exist_ok=True)
         # copyto with an exact path: no glob / filter escaping with odd file names; an identical local copy is skipped.
-        if _run([rc, "copyto", f"{DRIVE_IN}/{safe}", str(d_in / safe), *stats], stream=True)[0] != 0:
-            return {"ok": False, "reason": "pull_failed", "file": safe, "pulled": pulled}
+        code, _, err = _run([rc, "copyto", f"{DRIVE_IN}/{safe}", str(d_in / safe), *stats], stream=True)
+        if code != 0:
+            return _fail("pull_failed", err, file=safe, pulled=pulled)
         pulled.append(str(d_in / safe))
     return {"ok": True, "pulled": pulled, "local_input": str(d_in)}
 
@@ -338,8 +401,9 @@ def push(ws: Path, files: list[str]) -> dict:
         local = d_out / src.name
         if src.resolve() != local.resolve():
             shutil.copy2(src, local)
-        if _run([st["rclone"], "copyto", str(local), f"{DRIVE_OUT}/{src.name}", "--stats", "10s", "--stats-one-line"],
-                stream=True)[0] != 0:
-            return {"ok": False, "reason": "push_failed", "file": str(local), "pushed": pushed}
+        code, _, err = _run([st["rclone"], "copyto", str(local), f"{DRIVE_OUT}/{src.name}", "--stats", "10s",
+                             "--stats-one-line"], stream=True)
+        if code != 0:
+            return _fail("push_failed", err, file=str(local), pushed=pushed)
         pushed.append(f"{DRIVE_ROOT}/{OUT_DIR}/{src.name}")
     return {"ok": True, "pushed": pushed, "local_output": str(d_out)}

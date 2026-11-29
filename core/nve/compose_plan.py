@@ -249,7 +249,7 @@ def set_line_breaks(groups: list[dict], family: str, px: int, max_w: float) -> N
 
 
 def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_dir: Path, ws: Path | None,
-          tier: str = "pro", person: str | None = None) -> dict:
+          person: str | None = None) -> dict:
     o, st = sb["output"], sb.get("style", {})
     W, H = o["width"], o["height"]
     pal = {"ink": "#1F2A44", "accent": "#FFD84D", "text": "#FFFFFF", "spoken": "#9EE6FF", **st.get("palette", {})}
@@ -264,7 +264,7 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         layers = background.layers(bg, duration)
         for ly in layers:
             if ly["kind"] == "image":
-                ly["path"] = str(assets.resolve(ly["asset"], project_dir, ws, tier))
+                ly["path"] = str(assets.resolve(ly["asset"], project_dir, ws))
         ps = {"scale": 0.9, "y": 0.0, **(st.get("person") or {})}
         plan["person"] = {"path": person, "scale": ps["scale"], "y": int(H * ps["y"])}
         plan["background"] = {"layers": layers, "dots": bool(bg.get("dots", bg.get("type") != "image"))}
@@ -296,7 +296,7 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         if ref.rsplit("/", 1)[-1].rsplit(".", 1)[0] in banned:
             return
         try:
-            path = assets.resolve(ref, project_dir, ws, tier)
+            path = assets.resolve(ref, project_dir, ws)
         except NveError as e:
             plan["warnings"].append(str(e))
             return
@@ -321,14 +321,14 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
                     plan["warnings"].append(str(err))
             plan["stamps"].append(item)
         elif blk["id"].endswith("card.image"):
-            item["img"] = str(assets.resolve(p["img"], project_dir, ws, tier))
+            item["img"] = str(assets.resolve(p["img"], project_dir, ws))
             plan["cards"].append(item)
         elif blk["id"].endswith("hook.title"):
             item["marker"] = p.get("marker") or pal["accent"]
             item["size"] = fit_size(font["title"], plain(p["text"]).split("|"), W * 0.88, int(W * float(p.get("size") or 0.095)))
             plan["hooks"].append(item)
         elif blk["id"].endswith("media.frame"):
-            item["src"] = str(assets.resolve(p["src"], project_dir, ws, tier))
+            item["src"] = str(assets.resolve(p["src"], project_dir, ws))
             item["is_video"] = Path(item["src"]).suffix.lower() in (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi")
             fw = int(W * min(1.0, max(0.2, float(p.get("width") or 0.8)))) // 2 * 2
             try:
@@ -339,7 +339,7 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
                          "in": float(p.get("in") or 0)})
             plan["frames"].append(item)
         elif blk["id"].endswith("media.wall"):
-            item["img"] = str(assets.resolve(p["img"], project_dir, ws, tier))
+            item["img"] = str(assets.resolve(p["img"], project_dir, ws))
             fx, fy = (list(p.get("focus") or [0.5, 0.5]) + [0.5, 0.5])[:2]
             z0, z1 = (list(p.get("zoom") or [1.0, 1.35]) + [1.0, 1.35])[:2]
             item.update({"focus": [min(1.0, max(0.0, float(fx))), min(1.0, max(0.0, float(fy)))],
@@ -379,7 +379,7 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
     for a in sb["tracks"].get("audio", []):
         if a["kind"] == "bgm":
             try:
-                plan["bgm"] = {"path": str(assets.resolve(a["asset"], project_dir, ws, tier)), "volume": a.get("volume", 0.1)}
+                plan["bgm"] = {"path": str(assets.resolve(a["asset"], project_dir, ws)), "volume": a.get("volume", 0.1)}
             except NveError as e:
                 plan["warnings"].append(f"bgm skipped: {e}")
         elif a["kind"] == "sfx":

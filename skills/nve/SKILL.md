@@ -1,6 +1,6 @@
 ---
 name: nve
-description: Edit videos end to end with nve-studio. The user drops in raw videos/photos (talking head, product footage, everyday clips) and wants a finished short video with cuts, filler removal, colour look, word-highlight captions, an opening hook title, highlight stamps, emoji, B-roll frames, transitions, SFX and music. Plans a storyboard, previews stills, renders, checks quality. Use for "/nve", "edit this video", "dựng video", "cắt video", "làm video quảng cáo", "làm như cũ".
+description: Edit videos end to end with nve-studio. The user drops in raw videos/photos (talking head, product footage, green screen, everyday clips) and wants a finished short video with cuts, filler removal, colour look, word-highlight captions, an opening hook title, highlight stamps, emoji, B-roll frames, transitions, SFX and music. Plans a storyboard, previews stills, renders, checks quality. Use for "/nve", "edit this video", "dựng video", "cắt video", "làm video quảng cáo", "làm như cũ".
 ---
 
 # nve: storyboard-driven video editing
@@ -82,7 +82,7 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 | S3 Plan + style | Read the taste first (`nve taste prompt --template <id>`). Ask the style questions **once** (`references/style.md`), skipping what the taste answers; "mặc định" = template defaults + taste. Colours: `nve palette` (reference picture, a named colour, or automatic). Draft, then edit the storyboard yourself (cuts, hook title, stamps, cards, B-roll, keywords, music, CTA). Resolve every `lint` line. Show `storyboard.md` and wait for G1. | `nve plan draft <p> [--template …] [--strategy …]` then edit `storyboard.json`, `nve plan refresh <p>` |
 | S4 Preview | Stills with the look + text applied, from a fast low-res pass. Look at the sheet yourself first, fix problems, then show it and wait for G2. | `nve preview <p>` → `preview/sheet.jpg` |
 | S5–S8 Render | Cut + grade at full res, compose (HyperFrames → ffmpeg/ASS fallback), render ONE `final_vN.mp4` (+ `final_vN_cover.jpg` when `cover` is set; with `cover.prepend` the cover is also the first second of the video). Never overwrite earlier versions. `--phone` only if the user asks for a smaller copy. | `nve render <p>` |
-| S9 QC | Automatic after render (`renders/final_vN.qc.json`). Look at 2–3 frames of the final yourself before presenting. | `nve qc <p> renders/<file>` |
+| S9 QC | Automatic after render (`renders/final_vN.qc.json`). Look at 2–3 frames of the final yourself before presenting. A clean QC frees the cut segments; when the user is done with a video or disk is short, `nve clean <p>` frees the rest of `work/` (renders kept). | `nve qc <p> renders/<file>` |
 
 Read the template's `rules.md` (`nve template show <id>` gives `_path`) before planning. Details:
 - `references/storyboard.md`: the storyboard format, blocks and their props, worked example.
@@ -97,9 +97,12 @@ Read the template's `rules.md` (`nve template show <id>` gives `_path`) before p
 
 ## Reporting
 
-The user is not technical. Write short, plain sentences about their video. Never mention commits,
+The user is not technical. Write short, plain sentences about their video, in their language: the final
+delivery too, however long the run was. Never mention commits,
 branches, repos, file paths, engine names, JSON fields or how nve works inside, unless they ask.
 After each stage, say in 1–3 lines what happened and what you need from the user. When an engine fell
 back (the JSON `notes` say so), tell the user in one line what changed for them (e.g. "no animated
-emoji in this render because Chrome is unavailable"). Deliver: the final video, the cover image, length,
+emoji in this render because Chrome is unavailable"). When a command fails with "No engine could do …", the
+"For the user" part (and the `attempts` JSON on stderr) gives each engine's error code: say in one plain line
+what it means for them and what they can do (send the file again, connect, allow a site); never paste the error. Deliver: the final video, the cover image, length,
 loudness, and anything left undone. Append nothing to `project.md` yourself: nve logs every stage.

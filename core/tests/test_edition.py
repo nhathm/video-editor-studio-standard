@@ -1,0 +1,131 @@
+"""nve.edition is the only source of the tier (ADR 046): fail-closed, and every gate asks it."""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from nve import assets, edition, pro, registry
+from nve.paths import INSTALL_ROOT, PRO_ROOT, NveError
+
+
+@pytest.fixture
+def as_edition(tmp_path, monkeypatch):
+    """Run as the given edition: content is a dict written to EDITION.json, a raw string, or None (no file)."""
+    def use(content):
+        f = tmp_path / "EDITION.json"
+        if content is not None:
+            f.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        monkeypatch.setattr(edition, "EDITION_FILE", f)
+        edition.current.cache_clear()
+    yield use
+    edition.current.cache_clear()
+
+
+@pytest.mark.parametrize("content", [None, "{not json", "[]", {"tier": "premium"}, {"edition": "x"}])
+def test_missing_or_bad_file_is_free(as_edition, content):
+    as_edition(content)
+    assert edition.current() == {"edition": "free", "tier": "free"}
+    assert not any(edition.has(f) for f in edition.FEATURES)
+
+
+@pytest.mark.parametrize("tier", ["standard", "free"])
+def test_public_tiers_have_no_pro_features(as_edition, tier):
+    as_edition({"edition": tier, "tier": tier})
+    assert edition.tier() == tier
+    assert not any(edition.has(f) for f in edition.FEATURES)
+
+
+def test_pro_has_every_pro_feature(as_edition):
+    as_edition({"tier": "pro"})
+    assert edition.current()["edition"] == "pro"
+    assert all(edition.has(f) for f in edition.FEATURES)
+
+
+def test_unknown_feature_is_an_error(as_edition):
+    as_edition({"tier": "pro"})
+    with pytest.raises(KeyError):
+        edition.has("pro-assets")
+
+
+def test_install_carries_an_edition_file():
+    """The Pro repo commits EDITION.json; public exports and cloud zips write their own."""
+    data = json.loads((INSTALL_ROOT / "EDITION.json").read_text(encoding="utf-8"))
+    assert data["tier"] in edition.TIERS
+
+
+@pytest.mark.skipif(not (PRO_ROOT / "python" / "nve_pro").is_dir(), reason="only the Pro repo ships pro/")
+def test_pro_folder_alone_never_unlocks_pro(as_edition, tmp_path, monkeypatch):
+    """Even with pro/ on disk, a Free edition file hides Pro commands, templates/blocks and assets."""
+    fake_pro = tmp_path / "pro"   # pro/packs holds no audio in git any more (ADR 047): use a stand-in pack
+    for rel in ("packs/sfx-extra/zz-pro-sfx.mp3", "packs/bgm/zz-pro-bgm.wav"):
+        (fake_pro / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_pro / rel).write_bytes(b"")
+    monkeypatch.setattr(assets, "PRO_ROOT", fake_pro)
+
+    as_edition({"tier": "free"})
+    assert not pro.available()
+    assert "pro" not in [ns for ns, _ in registry._roots("template", tmp_path)]
+    assert "zz-pro-sfx" not in assets.list_assets("sfx", None)
+    assert all(t["source"] != "pro pack" for t in assets.bgm_catalog(None))
+    with pytest.raises(NveError):
+        assets.resolve("lib:sfx/zz-pro-sfx")
+
+    as_edition({"tier": "pro"})
+    assert pro.available()
+    assert "pro" in [ns for ns, _ in registry._roots("template", tmp_path)]
+    assert "zz-pro-sfx" in assets.list_assets("sfx", None)
+    assert any(t["title"] == "zz-pro-bgm" for t in assets.bgm_catalog(None))
+    assert assets.resolve("lib:sfx/zz-pro-sfx") == fake_pro / "packs/sfx-extra/zz-pro-sfx.mp3"
+
+
+# ---- build scripts read editions/*.json and keep no list of their own ----
+
+def _editions() -> dict:
+    return {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in (INSTALL_ROOT / "editions").glob("*.json")}
+
+
+def _load(name: str):
+    path = INSTALL_ROOT / "build" / f"{name}.py"
+    if not path.exists():
+        pytest.skip(f"build/{name}.py is not part of this edition")
+    spec = importlib.util.spec_from_file_location(f"build_{name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_edition_files_are_valid():
+    eds = _editions()
+    assert eds, "no editions/*.json"
+    for name, e in eds.items():
+        assert e["tier"] in edition.TIERS and e["runtime"] in ("cloud", "local"), name
+        assert name == f"{e['runtime']}-{e['tier']}", name
+        for item in e["include"]:
+            assert (INSTALL_ROOT / item).exists(), f"{name} includes missing {item}"
+        if e["tier"] != "pro":
+            assert not any(i == "pro" or i.startswith("pro/") for i in e["include"]), name
+
+
+def test_pack_exclude_patterns():
+    pack = _load("pack")
+    ex = ["core/tests", "**/__pycache__", "hooks"]
+    assert pack.excluded("core/tests", ex) and pack.excluded("core/tests/test_core.py", ex)
+    assert pack.excluded("core/nve/engines/__pycache__", ex)
+    assert pack.excluded("hooks", ex)
+    assert not pack.excluded("core/nve/engines/key.py", ex)
+    assert not pack.excluded("core/testsuite.py", ex)
+
+
+def test_export_drops_what_only_pro_includes():
+    exp = _load("export_public")
+    eds = _editions()
+    if not any(e["tier"] == "pro" for e in eds.values()):
+        pytest.skip("no Pro edition files here")
+    pro_files = sorted(f"editions/{n}.json" for n, e in eds.items() if e["tier"] == "pro")
+    for pub in exp.EDITIONS:
+        drop = exp.edition_drop(pub, INSTALL_ROOT)
+        assert "pro" in drop
+        assert sorted(d for d in drop if d.startswith("editions/")) == pro_files
+        kept = {i for e in eds.values() if e["tier"] == pub for i in e["include"]}
+        assert not kept & set(drop), pub

@@ -1,0 +1,12 @@
+[
+  {"query": "mình vừa quay 3 clip nói về trà sữa giảm đường (IMG_2701.MOV, IMG_2702.MOV, IMG_2705.MOV), cắt giúp mình thành 1 video tiktok tầm 40s, bỏ mấy chỗ ờ à, có phụ đề chữ to nha", "should_trigger": true},
+  {"query": "/nve làm như cũ cho clip hôm nay", "should_trigger": true},
+  {"query": "I have a bunch of product shots of our new ceramic mugs in ./raw and want a 20 second ad with music and some text pops, vertical for reels", "should_trigger": true},
+  {"query": "dựng video quảng cáo nước ép từ mấy ảnh sản phẩm này, chuyển cảnh nhẹ nhàng, nhạc vui", "should_trigger": true},
+  {"query": "quay talking head trên phông xanh rồi, tách nền thay bằng màu kem và thêm phụ đề karaoke giúp mình", "should_trigger": true},
+  {"query": "edit this vlog clip from my trip to Đà Lạt: cut the boring parts, add captions, export for tiktok", "should_trigger": true},
+  {"query": "viết giúp mình kịch bản 30 giây quảng cáo trà sữa ít đường để mình tự quay, chưa có video gì cả", "should_trigger": false},
+  {"query": "convert video.mov to mp4 with ffmpeg, keep the same quality, I just need the command", "should_trigger": false},
+  {"query": "tóm tắt nội dung video youtube này giúp mình: https://www.youtube.com/watch?v=abc123", "should_trigger": false},
+  {"query": "my python script that calls moviepy crashes with 'OSError: MoviePy error: the file guess.mp4 could not be found', can you debug it?", "should_trigger": false}
+]

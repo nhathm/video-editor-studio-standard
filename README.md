@@ -40,7 +40,7 @@ Changes: [CHANGELOG.md](CHANGELOG.md).
 ```
 core/nve/          engine (Python): doctor, storyboard, timeline, stages, engines/
 skills/nve/        the Claude skill + bin/nve launcher
-shells/nve/        small skill for claude.ai that loads skills/nve from the `stable` branch
+shells/nve/        small skill for claude.ai that loads skills/nve from the current release tag (`channel` branch)
 templates/core/    talking-head, product-ad
 blocks/core/       captions (bold-outline, word-box, pop-word, karaoke-pill), hook.title, stamp.slam,
                    card.image, media.wall, media.frame
@@ -52,7 +52,7 @@ engines.json       capability -> engine preference chain (fallback order)
 ## Tests
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install numpy pillow jsonschema pytest
+python3 -m venv .venv && .venv/bin/pip install --require-hashes -r core/requirements.txt && .venv/bin/pip install pytest
 cd core && ../.venv/bin/python -m pytest -q
 ```
 

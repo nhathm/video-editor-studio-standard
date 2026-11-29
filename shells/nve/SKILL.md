@@ -6,20 +6,44 @@ description: Edit videos end to end with nve-studio. The user drops in raw video
 # nve (shell skill)
 
 The full instructions for this skill are **not here**. They live on GitHub in `nhathm/video-editor-studio-standard`,
-branch `stable`, file `skills/nve/SKILL.md`. This shell skill only loads that file, so updating nve only
-needs a push to `stable`, never a reinstall of the skill.
+file `skills/nve/SKILL.md`, at the release tag named by the repo's `channel` branch. This shell skill only loads
+that file, so updating nve only needs a new release, never a reinstall of the skill.
 
 First work out where you are running. Only case A (claude.ai) downloads and runs nve in the cloud.
 
 ## A. claude.ai (web or phone app, Free or paid plan): `/mnt/user-data` or `/home/claude` exists
 
-1. **Get the repo** (latest version), `REPO=/tmp/video-editor-studio-standard`:
-   - `$REPO` missing: `GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 --branch stable https://github.com/nhathm/video-editor-studio-standard.git $REPO`.
-     On failure run it again exactly once. Still failing **and** the `add_repo` tool exists → call `add_repo`
-     for `nhathm/video-editor-studio-standard` (read access), then clone into `$REPO` as the tool instructs
-     (`--depth 1 --branch stable`). No `add_repo` → tell the user in one line with the error, and stop.
-   - `$REPO` present: `git -C $REPO fetch -q --depth 1 origin stable && git -C $REPO reset -q --hard origin/stable`
-     (on failure keep using the copy you have).
+1. **Get the release.** Run this block exactly as written, in one bash call. It reads `channel.json` (the current
+   release and the one before it), shallow-clones the current tag, checks that the copy runs, and otherwise uses
+   the previous release, or keeps the copy that ran last time. It never replaces a working copy with a broken one.
+
+   ```bash
+   # nve loader (ADR 045)
+   URL="${NVE_URL:-https://github.com/nhathm/video-editor-studio-standard.git}"
+   REPO="${NVE_REPO:-/tmp/video-editor-studio-standard}"
+   nve_get() { rm -rf "$2"; GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 --branch "$1" "$URL" "$2" 2>/dev/null ||
+     { rm -rf "$2"; GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 --branch "$1" "$URL" "$2"; }; }
+   nve_ok() { v="$(bash "$1/skills/nve/bin/nve" --version 2>/dev/null)" && [ -n "$v" ] && { [ -z "$2" ] || [ "$v" = "${2#v}" ]; }; }
+   have="$(cat "$REPO.tag" 2>/dev/null)"; NVE_STATUS=none
+   TAGS="$(nve_get channel "$REPO.channel" && python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["current"], c.get("previous") or "")' "$REPO.channel/channel.json")"
+   rm -rf "$REPO.channel"
+   [ -z "$TAGS" ] && [ -z "$have" ] && TAGS=stable   # channel unreachable, nothing cached: the stable branch
+   for t in $TAGS; do
+     if [ "$t" = "$have" ] && nve_ok "$REPO" "$t"; then NVE_STATUS="ok $t"; break; fi
+     if nve_get "$t" "$REPO.new" && nve_ok "$REPO.new" "$([ "$t" = stable ] || echo "$t")"; then
+       rm -rf "$REPO"; mv "$REPO.new" "$REPO"; echo "$t" > "$REPO.tag"; NVE_STATUS="ok $t"; break
+     fi
+     rm -rf "$REPO.new"
+   done
+   [ "$NVE_STATUS" = none ] && [ -n "$have" ] && nve_ok "$REPO" "" && NVE_STATUS="kept $have"
+   echo "NVE_STATUS=$NVE_STATUS"
+   ```
+
+   - `NVE_STATUS=ok …` or `kept …` → go on. (`kept` = GitHub unreachable or the new release failed its check:
+     nve still works, with the last version.)
+   - `NVE_STATUS=none` **and** the `add_repo` tool exists → call `add_repo` for `nhathm/video-editor-studio-standard` (read
+     access), then run the block once more with `NVE_URL` set to the clone URL the tool gives. Still `none`, or no
+     `add_repo` → tell the user in one line with the error, and stop.
 2. Workspace: `export NVE_WORKSPACE=/tmp/nve-ws`, then run `nve init /tmp/nve-ws`.
 3. Also read `$REPO/skills/nve/references/cloud.md`.
 
@@ -49,4 +73,4 @@ ask. Getting the repo happens silently.
   from memory.
 
 This shell skill only needs updating when the `description` or the way the repo is fetched changes. It is
-stored at `shells/nve/SKILL.md` in the repo.
+stored at `shells/nve/SKILL.md` in the repo; `core/tests/test_shell_loader.py` runs the loader block above.

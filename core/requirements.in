@@ -1,0 +1,11 @@
+# nve's Python packages (ADR 049). Edit this file, then regenerate the locks with build/lock.sh;
+# never edit requirements*.txt by hand. Python >= 3.12 gets exactly the versions the tests run on;
+# 3.10 / 3.11 get the newest versions that still support them.
+numpy==2.5.4 ; python_version >= "3.12"
+numpy ; python_version < "3.12"
+pillow==13.0.0 ; python_version >= "3.12"
+pillow ; python_version < "3.12"
+opencv-python-headless==5.0.0.93 ; python_version >= "3.12"
+opencv-python-headless ; python_version < "3.12"
+jsonschema==4.26.0 ; python_version >= "3.12"
+jsonschema ; python_version < "3.12"

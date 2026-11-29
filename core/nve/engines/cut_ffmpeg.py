@@ -1,12 +1,13 @@
 """cut socket, ffmpeg engine. Follows the video-use hard rules:
-per-segment extract then lossless concat, 30 ms audio fades at every boundary, frame-exact
+per-segment extract (near-lossless, ADR 051) then stream-copy concat, 30 ms audio fades at every boundary, frame-exact
 segment lengths shared with nve.timeline, HDR -> SDR tonemap, loudnorm to -14 LUFS."""
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-from nve.engines import Ctx, Engine, EngineFailed
+from nve import encode
+from nve.engines import Ctx, Engine, EngineError
 from nve.looks import ffmpeg_filter, numpy_pipeline
 from nve.util import log, run
 
@@ -29,13 +30,13 @@ def atempo_chain(speed: float) -> str:
 class FfmpegCut(Engine):
     id, capability = "ffmpeg", "cut"
 
-    def available(self, ctx: Ctx) -> tuple[bool, str]:
-        return (True, "") if ctx.env["tools"].get("ffmpeg") else (False, "ffmpeg missing")
+    def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
+        return (True, "") if ctx.env["tools"].get("ffmpeg") else (False, EngineError("missing_tool", "ffmpeg missing"))
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         W, H, FPS = job["width"], job["height"], job["fps"]
         proxy = job.get("proxy", False)
-        crf, preset = ("28", "ultrafast") if proxy else ("16", "medium")
+        codec = encode.PROXY if proxy else encode.INTERMEDIATE   # compose is the one lossy encode (ADR 051)
         work = Path(job["work"])
         work.mkdir(parents=True, exist_ok=True)
         grade = numpy_pipeline(job.get("look", "none"), job.get("skin", False), ctx.env.get("opencv", False))
@@ -57,7 +58,7 @@ class FfmpegCut(Engine):
             else:
                 inp = ["-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"]]
                 vf = f"{pre}setpts=(PTS-STARTPTS)/{sp:.5f},fps={FPS},{fit}"
-            enc = ["-c:v", "libx264", "-crf", crf, "-preset", preset, "-pix_fmt", "yuv420p", "-r", str(FPS)]
+            enc = [*codec, "-r", str(FPS)]
             if grade is None:
                 look = ffmpeg_filter(job.get("look", "none"))
                 run(["ffmpeg", "-v", "error", "-y", *inp, "-vf", vf + (f",{look}" if look else "") + ",format=yuv420p",
@@ -108,7 +109,7 @@ class FfmpegCut(Engine):
                 cur = f"[x{i}]"
             vx = work / "v_x.mp4"
             run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", cur, "-frames:v", str(length),
-                 "-c:v", "libx264", "-crf", crf, "-preset", preset, "-pix_fmt", "yuv420p", "-r", str(FPS), str(vx)], cwd=work)
+                 *codec, "-r", str(FPS), str(vx)], cwd=work)
             vin = ["-i", str(vx)]
         else:
             vin = ["-f", "concat", "-safe", "0", "-i", str(work / "v.txt")]
@@ -136,7 +137,7 @@ class FfmpegCut(Engine):
             dec.kill()
             e.stdin.close()
             e.wait()
-            raise EngineFailed(f"no frames decoded for {vo.name}")
+            raise EngineError("bad_input", f"no frames decoded for {vo.name}")
         while k < n:
             e.stdin.write(last)
             k += 1
@@ -145,7 +146,7 @@ class FfmpegCut(Engine):
         dec.stdout.close()
         dec.wait()
         if e.returncode != 0:
-            raise EngineFailed(f"encoder failed for {vo.name}")
+            raise EngineError("failed", f"encoder failed for {vo.name}")
 
 
 ENGINES = [FfmpegCut]

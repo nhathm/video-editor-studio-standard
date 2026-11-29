@@ -4,7 +4,7 @@
     "sfx": {
       "license": "Pixabay Content License",
       "url": "https://pixabay.com/service/license-summary/",
-      "source": "HyperFrames media-use bundle (vendor/hyperframes/skills/media-use/audio/assets/sfx), see packs/sfx/CREDITS.md",
+      "source": "not in this repo: fetched on demand from HeyGen's hyperframes npm package (resources.json 'sfx-pixabay', ADR 047), which publishes the Pixabay sounds",
       "attribution_required": false,
       "tier": "free"
     },
