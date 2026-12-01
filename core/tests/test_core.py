@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from nve import registry, storyboard as SB, timeline
-from nve import compose_plan
+from nve import assets, compose_plan
 from nve.compose_plan import caption_groups
 from nve.engines.compose_ass import ass_color, ass_time, build_ass
 from nve.paths import INSTALL_ROOT, NveError
@@ -607,7 +607,7 @@ def test_plan_has_hook_frame_transitions_and_their_sfx(tmp_path):
     assert (f["w"], f["h"], f["is_video"]) == (540, 540, False)
     assert plan["transitions"] == [{"at": 2.0, "type": "whip", "duration": 0.26}]
     stems = {Path(x["path"]).stem for x in plan["sfx"]}
-    assert {"whoosh", "whoosh-short", "pop"} <= stems
+    assert {assets.resolve(f"lib:sfx/{n}").stem for n in ("whoosh", "whoosh-short", "pop")} <= stems  # old names may be aliases
     ass = build_ass(plan)
     assert "\\p1" in ass and "\\clip(" in ass and "\\h" in ass                  # word box + hook marker + spacing
 

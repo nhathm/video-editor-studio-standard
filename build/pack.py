@@ -59,6 +59,19 @@ def copy(src: Path, dst: Path, exclude: list[str] = ()) -> None:
     shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
 
 
+def strip_gated_resources(path: Path, tier: str) -> list[str]:
+    """Drop the resources.json entries a public tier never reads (those with an "edition" gate, e.g. the Pro asset
+    library, ADR 054), so a public bundle does not even name them. Returns the dropped ids."""
+    if tier == "pro" or not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    gone = [k for k, v in data.items() if isinstance(v, dict) and v.get("edition")]
+    if gone:
+        path.write_text(json.dumps({k: v for k, v in data.items() if k not in gone}, ensure_ascii=False, indent=2)
+                        + "\n", encoding="utf-8")
+    return gone
+
+
 def build(edition: str) -> Path:
     ed = json.loads((ROOT / "editions" / f"{edition}.json").read_text())
     if ed["runtime"] != "cloud":
@@ -71,6 +84,7 @@ def build(edition: str) -> Path:
     # (SKILL.md, references/, bin/); everything else keeps its repo path.
     for item in ed["include"]:
         copy(ROOT / item, skill if item == "skills/nve" else skill / item, ed.get("exclude", []))
+    strip_gated_resources(skill / "resources.json", ed["tier"])
     # leak check for the public editions (Standard, Free)
     if ed["tier"] != "pro":
         bad = [p for p in skill.rglob("*") if p.is_file() and ("pro/" in str(p.relative_to(skill)) or p.name == ".env")]

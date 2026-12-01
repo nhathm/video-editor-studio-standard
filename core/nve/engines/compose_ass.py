@@ -10,9 +10,8 @@ import shutil
 from pathlib import Path
 
 from nve.compose_plan import measurer, plain, rich
-from nve import encode
+from nve import assetlib, encode
 from nve.engines import Ctx, Engine, EngineError
-from nve.paths import INSTALL_ROOT
 from nve.util import duration, run
 
 
@@ -234,19 +233,14 @@ SIZE_K = 1.12  # libass sizes glyphs smaller than CSS px at the same number
 def ass_font(family: str) -> tuple[str, int]:
     """Prefer the static Black instance built by `nve fonts sync` (weight 900, like the HyperFrames
     look); fall back to the family name with faux bold."""
-    d = INSTALL_ROOT / "packs" / "fonts" / family.replace(" ", "")
-    if (d / f"{family.replace(' ', '')}-Black.ttf").exists():
+    f = assetlib.font_file(family, ("Black",))
+    if f and f.name == f"{family.replace(' ', '')}-Black.ttf":
         return f"{family} Black", 0
     return family, -1
 
 
 def font_file(family: str) -> Path | None:
-    d = INSTALL_ROOT / "packs" / "fonts" / family.replace(" ", "")
-    for style in ("Black", "Bold"):
-        if (d / f"{family.replace(' ', '')}-{style}.ttf").exists():
-            return d / f"{family.replace(' ', '')}-{style}.ttf"
-    files = sorted(d.glob("*.ttf")) if d.is_dir() else []
-    return files[0] if files else None
+    return assetlib.font_file(family)
 
 
 def draw_card(card: dict, W: int, pal: dict, font: dict, out: Path) -> tuple[int, int]:
@@ -443,8 +437,8 @@ class Ass(Engine):
             shutil.rmtree(work)
         (work / "fonts").mkdir(parents=True)
         for fam in {plan["font"]["title"], plan["font"]["caption"]}:
-            d = INSTALL_ROOT / "packs" / "fonts" / fam.replace(" ", "")
-            for f in (d.glob("*.ttf") if d.is_dir() else []):
+            d = assetlib.font_dir(fam)
+            for f in (d.glob("*.ttf") if d else []):
                 if "[" not in f.name:  # static instances only: libass cannot pick weights from variable fonts
                     shutil.copy2(f, work / "fonts" / f.name)
         if plan["stamps"] and any(s.get("emoji") for s in plan["stamps"]):

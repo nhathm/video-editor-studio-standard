@@ -19,7 +19,7 @@ FALLBACK = {"edition": "free", "tier": "free"}
 
 # feature -> tiers that have it. A new edition-gated feature is one line here.
 FEATURES: dict[str, tuple[str, ...]] = {
-    "pro_assets": ("pro",),     # packs under pro/packs (SFX, music)
+    "pro_assets": ("pro",),     # the Pro asset library (resources.json "assets-pro", ADR 054)
     "pro_items": ("pro",),      # pro:<name> templates and blocks
     "pro_commands": ("pro",),   # nve ref / style / voice (code in pro/python/nve_pro)
 }

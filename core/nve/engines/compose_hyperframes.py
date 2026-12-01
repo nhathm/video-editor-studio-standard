@@ -9,10 +9,9 @@ import os
 import shutil
 from pathlib import Path
 
-from nve import encode
+from nve import assetlib, encode
 from nve.engines import Ctx, Engine, EngineError
 from nve.env import HYPERFRAMES_VERSION
-from nve.paths import INSTALL_ROOT
 from nve.compose_plan import plain, rich
 from nve.util import duration, run
 
@@ -27,8 +26,8 @@ def _env(ctx: Ctx) -> dict:
 def _font_faces(families: set[str], assets_dir: Path) -> str:
     css = []
     for fam in sorted(families):
-        d = INSTALL_ROOT / "packs" / "fonts" / fam.replace(" ", "")
-        files = sorted(d.glob("*.ttf")) if d.is_dir() else []
+        d = assetlib.font_dir(fam)
+        files = sorted(d.glob("*.ttf")) if d else []
         if not files:
             continue  # HyperFrames resolves its bundled families (Inter, Montserrat…) by name
         (assets_dir / "fonts").mkdir(parents=True, exist_ok=True)

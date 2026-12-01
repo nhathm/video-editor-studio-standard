@@ -2,6 +2,18 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.8 — 2026-12-01
+- Asset libraries (ADR 054): sound effects, music, fonts and emoji are now described by catalogs (`nve.assets/1`)
+  with source and licence for every file. nve can read extra libraries from GitHub, fetched only when first used,
+  and writes the credit lines from them. The bundled fonts, music and emoji work as before, also offline.
+- First free sound-effect library: 105 CC0 sounds (whooshes, pops, typing, camera, risers, dings, impacts, UI
+  clicks, short jingles), fetched once (about 2 MB) when a video first uses one. The old sound names keep working.
+- A second batch of 86 CC0 sound effects (sparkle, chime, ping, ka-ching, coins, wrong buzzer, sad trombone, boing,
+  laughter, applause, drum roll, heartbeat, page turn) and quiet ambience beds (café chatter, street, rain, nature,
+  room tone). 57 music tracks (Kevin MacLeod CC BY, Freesound CC0) in seven moods, and 95 more animated emoji.
+  A music track is downloaded only when a video uses it.
+- The Pixabay sound effects (fetched from an npm package) are gone: every old sound name now plays a CC0 sound.
+
 ## 1.0.7 — 2026-11-29 (fix)
 - macOS: Homebrew's `ffmpeg` has no subtitles support (libass) since version 9, so the ffmpeg render engine, the
   fallback when Node is missing, stopped working after `brew upgrade`. Setup now installs Homebrew's `ffmpeg-full`

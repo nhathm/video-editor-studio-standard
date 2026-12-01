@@ -42,10 +42,9 @@ def ff(*args):
 
 @pytest.fixture
 def offline_ws(tmp_path, monkeypatch):
-    """A workspace pinned to the ASS engine, with no home cache and no reachable npm registry."""
+    """A workspace pinned to the ASS engine, with no home cache."""
     from nve import resources
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NVE_NPM_REGISTRY", "file:///nonexistent")
     monkeypatch.setattr(resources, "_FAILED", {})
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -62,8 +61,13 @@ def _ctx(ws, prj):
 
 
 def _no_sfx(sb):
-    from nve import resources
-    sb.setdefault("style", {})["ban_sfx"] = sorted(n.rsplit(".", 1)[0] for n in resources.catalog()["sfx-pixabay"]["files"])
+    """Ban every SFX name the core blocks and transitions use, so the golden render has no sound effects."""
+    import re
+    from nve.paths import INSTALL_ROOT
+    used = set()
+    for f in list((INSTALL_ROOT / "blocks").rglob("*.json")) + [INSTALL_ROOT / "core/nve/transitions.py"]:
+        used |= set(re.findall(r"lib:sfx/([\w-]+)", f.read_text(encoding="utf-8")))
+    sb.setdefault("style", {})["ban_sfx"] = sorted(used)
 
 
 def _save_and_render(prj, ctx, sb):

@@ -42,14 +42,8 @@ def plain(text: str) -> str:
 
 def font_path(family: str) -> Path | None:
     """The heaviest static file of a pack family (what both engines draw titles with)."""
-    from nve.paths import INSTALL_ROOT
-    d = INSTALL_ROOT / "packs" / "fonts" / family.replace(" ", "")
-    for style in ("Black", "Bold"):
-        f = d / f"{family.replace(' ', '')}-{style}.ttf"
-        if f.exists():
-            return f
-    files = sorted(d.glob("*.ttf")) if d.is_dir() else []
-    return files[0] if files else None
+    from nve import assetlib
+    return assetlib.font_file(family)
 
 
 def win_ratio(ff: Path) -> float:
@@ -300,6 +294,8 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         except NveError as e:
             plan["warnings"].append(str(e))
             return
+        if path.stem in banned:   # an old name can be an alias of the file the user banned (or the reverse)
+            return
         plan["sfx"].append({"id": f"sfx{sfx_n}", "path": str(path), "at": round(max(0.0, at), 3), "volume": vol, "max": mx})
         sfx_n += 1
 
@@ -393,23 +389,20 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
 
 
 def credits(plan: dict) -> list[str]:
-    """Attribution lines required by the licences of what this render uses."""
+    """Attribution lines required by the licences of what this render uses: catalog assets (ADR 054) carry their own
+    line; workspace library tracks carry it in meta.json."""
     import json as _json
-    from nve.paths import INSTALL_ROOT
-    out = []
+    from nve import assetlib
+    used = ([plan["bgm"]["path"]] if plan.get("bgm") else []) + [x["path"] for x in plan.get("sfx", [])]
+    used += [e["path"] for s in plan.get("stamps", []) for e in (s.get("emoji") or []) if e.get("path")]
+    out = assetlib.credits(used)
     if plan.get("bgm"):
-        p = Path(plan["bgm"]["path"])
-        man = INSTALL_ROOT / "packs" / "bgm" / "bgm.json"
-        meta = p.parent / "meta.json"
-        if p.parent == INSTALL_ROOT / "packs" / "bgm" and man.exists():
-            m = _json.loads(man.read_text())
-            t = m["tracks"].get(p.stem)
-            if t:
-                out.append(m["credit_template"].format(title=t["title"]))
-        elif meta.exists():
+        meta = Path(plan["bgm"]["path"]).parent / "meta.json"
+        if not assetlib.asset_for_path(plan["bgm"]["path"]) and meta.exists():
             c = _json.loads(meta.read_text()).get("credit")
-            if c:
+            if c and c not in out:
                 out.append(c)
-    if any(s.get("emoji") for s in plan.get("stamps", [])):
-        out.append("Emoji: Google Noto (CC BY 4.0)")
+    noto = "Emoji: Google Noto (CC BY 4.0)"
+    if any(s.get("emoji") for s in plan.get("stamps", [])) and noto not in out:
+        out.append(noto)   # Noto emoji downloaded into the workspace library are not in a catalog
     return out

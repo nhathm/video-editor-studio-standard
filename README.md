@@ -44,7 +44,7 @@ shells/nve/        small skill for claude.ai that loads skills/nve from the curr
 templates/core/    talking-head, product-ad
 blocks/core/       captions (bold-outline, word-box, pop-word, karaoke-pill), hook.title, stamp.slam,
                    card.image, media.wall, media.frame
-packs/             fonts (OFL), sfx (Pixabay licence), emoji (Noto, CC BY 4.0), music (Kevin MacLeod, CC BY 4.0)
+packs/             fonts (OFL), emoji (Noto, CC BY 4.0), music (Kevin MacLeod, CC BY 4.0); SFX from nve-resources (CC0)
 hooks/             Claude Code hook that blocks writes into the install folder
 engines.json       capability -> engine preference chain (fallback order)
 ```

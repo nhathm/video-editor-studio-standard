@@ -11,31 +11,27 @@ blocked:
 and falls back to a plain shallow clone when the server or git cannot do partial clones. Big files are stored
 as <50 MB parts and joined here.
 
-An entry with "npm" instead of "repo" takes a folder out of a pinned npm package tarball (ADR 047): assets whose
-licence allows use but not standalone redistribution (Pixabay SFX) are fetched from the package that publishes
-them, never stored in nve's repos. A matching copy already in the local npx cache is used first (no network);
-otherwise the tarball comes from registry.npmjs.org over plain HTTPS (no Node needed) and its sha512 integrity is
-checked before anything is extracted. The result is cached in ~/.cache/nve/<id>/<version> (one sandbox = one chat
-on claude.ai, so there the cache lasts one conversation; on a computer it lasts).
+The result is cached in ~/.cache/nve/<id>/<version> (one sandbox = one chat on claude.ai, so there the cache lasts
+one conversation; on a computer it lasts). (Until ADR 054 section 7, an "npm" entry fetched the Pixabay SFX from an
+npm package; that source is gone, the CC0 library replaces it.)
+
+Entries with "kind": "assets" are asset libraries in the `nve.assets/1` layout (ADR 054): see the functions at
+the end, used only by `nve.assetlib`.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
 import shutil
 import subprocess
-import tarfile
 import time
-import urllib.request
 from pathlib import Path
 
 from nve.paths import INSTALL_ROOT, NveError
 from nve.util import log, retry_once
 
 CATALOG = INSTALL_ROOT / "resources.json"
-NPM_REGISTRY = "https://registry.npmjs.org"
 _FAILED: dict[str, str] = {}   # resources that could not be fetched in this process: do not try again
 
 
@@ -80,60 +76,25 @@ def _git(args: list[str], cwd: Path | None = None, timeout: float = 1200) -> Non
         raise RuntimeError((r.stderr or r.stdout or "git failed").strip()[-200:])
 
 
-def _clone(repo: str, path: str, dst: Path) -> str:
-    """Sparse partial clone of one folder; plain shallow clone if that is not possible. Returns the method."""
+def _clone(repo: str, path: str | list[str], dst: Path) -> str:
+    """Sparse partial clone of one folder, or of a list of single files (only their blobs are downloaded); plain
+    shallow clone if that is not possible. Returns the method."""
     shutil.rmtree(dst, ignore_errors=True)
     try:
         _git(["clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", repo, str(dst)])
-        _git(["sparse-checkout", "set", path], cwd=dst)
-        if (dst / path).is_dir():
-            return "sparse"
+        if isinstance(path, list):
+            _git(["sparse-checkout", "set", "--no-cone", *(f"/{p}" for p in path)], cwd=dst)
+            if all((dst / p).is_file() for p in path):
+                return "sparse"
+        else:
+            _git(["sparse-checkout", "set", path], cwd=dst)
+            if (dst / path).is_dir():
+                return "sparse"
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         log(f"partial clone not possible ({str(e)[:80]}); cloning the whole repo")
     shutil.rmtree(dst, ignore_errors=True)
     _git(["clone", "-q", "--depth", "1", repo, str(dst)])
     return "full"
-
-
-def _npx_copy(pkg: str, version: str) -> Path | None:
-    """The package folder in the local npx cache (~/.npm/_npx/*/node_modules/<pkg>) when it is that version."""
-    for pj in sorted((Path.home() / ".npm" / "_npx").glob(f"*/node_modules/{pkg}/package.json")):
-        try:
-            if json.loads(pj.read_text()).get("version") == version:
-                return pj.parent
-        except (OSError, ValueError):
-            continue
-    return None
-
-
-def _npm(npm: dict, dst: Path) -> str:
-    """Put the package's `path` folder into dst/<path>. Returns the method ("npx-cache" or "npm")."""
-    shutil.rmtree(dst, ignore_errors=True)
-    inner = npm["path"].removeprefix("package/")
-    local = _npx_copy(npm["package"], npm["version"])
-    if local and (local / inner).is_dir():
-        shutil.copytree(local / inner, dst / npm["path"])
-        return "npx-cache"
-    base = os.environ.get("NVE_NPM_REGISTRY") or NPM_REGISTRY
-    url = f"{base}/{npm['package']}/-/{npm['package'].split('/')[-1]}-{npm['version']}.tgz"
-    dst.mkdir(parents=True)
-    tgz = dst / "package.tgz"
-    req = urllib.request.Request(url, headers={"User-Agent": "nve-studio resources"})
-    with urllib.request.urlopen(req, timeout=120) as r, open(tgz, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 20)
-    algo, _, want = npm["integrity"].partition("-")
-    h = hashlib.new(algo)
-    with open(tgz, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    if base64.b64encode(h.digest()).decode() != want:
-        raise NveError(f"{url}: integrity mismatch")
-    prefix = npm["path"].rstrip("/") + "/"
-    with tarfile.open(tgz) as t:
-        members = [m for m in t.getmembers() if m.isfile() and m.name.startswith(prefix)]
-        t.extractall(dst, members=members, filter="data")
-    tgz.unlink()
-    return "npm"
 
 
 def fetch(rid: str) -> Path:
@@ -144,23 +105,21 @@ def fetch(rid: str) -> Path:
         return dst
     if rid in _FAILED:
         raise NveError(_FAILED[rid])
-    npm = e.get("npm")
-    where = (f"npm {npm['package']}@{npm['version']}" if npm
-             else os.environ.get("NVE_RESOURCES_REPO") or e["repo"])
+    where = os.environ.get("NVE_RESOURCES_REPO") or e["repo"]
     t0 = time.time()
     tmp = dst.parent / f".{e['version']}.clone"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     holder = {}
 
     def attempt():
-        holder["method"] = _npm(npm, tmp) if npm else _clone(where, e["path"], tmp)
+        holder["method"] = _clone(where, e["path"], tmp)
     try:
         retry_once(attempt, f"fetch {rid}")
     except Exception as err:  # noqa: BLE001
         shutil.rmtree(tmp, ignore_errors=True)
         _FAILED[rid] = f"could not fetch {rid} from {where} (twice): {err}"
         raise NveError(_FAILED[rid]) from err
-    src = tmp / (npm["path"] if npm else e["path"])
+    src = tmp / e["path"]
     files, joins = e["files"], e.get("join", {})
     parts = {p for ps in joins.values() for p in ps}
     try:
@@ -190,3 +149,128 @@ def fetch(rid: str) -> Path:
                                                "seconds": round(time.time() - t0, 1)}) + "\n")
     log(f"{rid} {e['version']} ready ({holder.get('method')}, {time.time() - t0:.0f}s)")
     return dst
+
+
+# ---- asset libraries (ADR 054): entries with "kind": "assets" ----
+# nve pins the catalog's SHA-256; the catalog pins every file. Packs are fetched folder by folder, on first use,
+# with the same sparse partial clone as above, and cached in ~/.cache/nve/<id>/files/<pack>/.
+
+def asset_sources() -> dict[str, dict]:
+    return {k: v for k, v in catalog().items() if v.get("kind") == "assets"}
+
+
+def _assets_repo(rid: str, e: dict) -> str:
+    """Repo URL, overridable per source: assets-pro -> NVE_ASSETS_PRO_URL (tests, mirrors)."""
+    return os.environ.get("NVE_" + rid.upper().replace("-", "_") + "_URL") or e["repo"]
+
+
+def _assets_root(e: dict) -> str:
+    return e.get("root", "assets").strip("/")
+
+
+def _sparse_fetch(rid: str, folder: str | list[str], what: str) -> Path:
+    """Sparse clone of one folder (or of a list of files) of an asset repo into a temp dir; returns the clone root.
+    Remembers failures."""
+    key = f"{rid}:{folder if isinstance(folder, str) else ','.join(folder)}"
+    if key in _FAILED:
+        raise NveError(_FAILED[key])
+    e = entry(rid)
+    repo = _assets_repo(rid, e)
+    name = folder if isinstance(folder, str) else hashlib.sha256(key.encode()).hexdigest()[:12]
+    tmp = Path.home() / ".cache" / "nve" / rid / f".{name.replace('/', '_')}.clone"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        retry_once(lambda: _clone(repo, folder, tmp), f"fetch {what}")
+    except Exception as err:  # noqa: BLE001
+        shutil.rmtree(tmp, ignore_errors=True)
+        _FAILED[key] = f"could not fetch {what} from {repo} (twice): {err}"
+        raise NveError(_FAILED[key]) from err
+    return tmp
+
+
+def assets_catalog(rid: str) -> Path | None:
+    """The verified catalog file of asset source `rid`, from the cache, else fetched. None when it is not cached
+    and cannot be fetched (offline): callers then skip that source."""
+    e = entry(rid)
+    want = e["sha256"]
+    f = Path.home() / ".cache" / "nve" / rid / f"catalog-{want[:16]}.json"
+    if f.exists() and _sha256(f) == want:
+        return f
+    try:
+        tmp = _sparse_fetch(rid, str(Path(e["catalog"]).parent), f"{rid} catalog")
+    except NveError as err:
+        log(str(err))
+        return None
+    try:
+        got = tmp / e["catalog"]
+        if not got.exists() or _sha256(got) != want:
+            _FAILED[f"{rid}:{Path(e['catalog']).parent}"] = f"{rid}: catalog {e['catalog']} missing or checksum mismatch"
+            log(_FAILED[f"{rid}:{Path(e['catalog']).parent}"])
+            return None
+        f.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(got, f)
+        return f
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def assets_files_root(rid: str) -> Path:
+    """Where the files of asset source `rid` live once fetched: <root>/<pack>/... mirrors the repo's root."""
+    return Path.home() / ".cache" / "nve" / rid / "files"
+
+
+# A pack larger than this (sum of its files' catalog `bytes`) is fetched file by file, as assets are used, instead of
+# at once: a music pack is ~100 MB, while a render uses one or two tracks.
+WHOLE_PACK_MAX = 20_000_000
+
+
+def assets_files(rid: str, files: dict[str, str]) -> Path:
+    """Make sure these files (relative path -> SHA-256, from the catalog) are in the cache, fetching only the
+    missing ones; return the files root. Used for packs over WHOLE_PACK_MAX."""
+    root = assets_files_root(rid)
+    missing = {rel: d for rel, d in files.items() if not (root / rel).exists()}
+    if not missing:
+        return root
+    base = _assets_root(entry(rid))
+    t0 = time.time()
+    tmp = _sparse_fetch(rid, [f"{base}/{rel}" for rel in sorted(missing)], f"{rid} {', '.join(sorted(missing))}")
+    try:
+        for rel, digest in missing.items():
+            src = tmp / base / rel
+            if not src.exists() or _sha256(src) != digest:
+                raise NveError(f"{rid}: {rel} missing or checksum mismatch")
+        for rel in missing:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(tmp / base / rel, root / rel)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    log(f"{rid}: fetched {len(missing)} file(s) ({time.time() - t0:.0f}s)")
+    return root
+
+
+def assets_pack(rid: str, pack: str, files: dict[str, str]) -> Path:
+    """Make sure every file of `pack` (relative path -> SHA-256, from the catalog) is in the cache; return the files
+    root. Fetches the pack folder once when something is missing."""
+    root = assets_files_root(rid)
+    marker = root / pack / ".verified"
+    if marker.exists() and all((root / p).exists() for p in files):
+        return root
+    e = entry(rid)
+    base = _assets_root(e)
+    t0 = time.time()
+    tmp = _sparse_fetch(rid, f"{base}/{pack}", f"{rid} pack {pack}")
+    try:
+        for rel, digest in files.items():
+            src = tmp / base / rel
+            if not src.exists() or _sha256(src) != digest:
+                raise NveError(f"{rid}: {rel} missing or checksum mismatch")
+        shutil.rmtree(root / pack, ignore_errors=True)
+        for rel in files:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(tmp / base / rel, root / rel)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"files": len(files), "seconds": round(time.time() - t0, 1)}) + "\n")
+    log(f"{rid} {pack} ready ({len(files)} files, {time.time() - t0:.0f}s)")
+    return root

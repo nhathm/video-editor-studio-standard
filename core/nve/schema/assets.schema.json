@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nhathm/nve-resources/schema/nve.assets-1.json",
+  "title": "nve asset catalog (nve.assets/1, ADR 054)",
+  "description": "The only contract between nve and an asset source: a resource repo (nve-resources, the Pro library) or the packs bundled in the install. nve reads it; the curation tools in the resource repos write it.",
+  "type": "object",
+  "required": ["schema", "source", "version", "assets"],
+  "properties": {
+    "schema": {"const": "nve.assets/1"},
+    "source": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "tier": {"enum": ["free", "pro"]},
+    "version": {"type": "integer", "minimum": 1},
+    "generated": {"type": "string"},
+    "licenses_allowed": {"type": "array", "items": {"$ref": "#/$defs/license_id"}},
+    "packs": {
+      "type": "object",
+      "description": "pack folder (relative to the catalog root) -> totals, for size estimates before a fetch",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {"bytes": {"type": "integer", "minimum": 0}, "files": {"type": "integer", "minimum": 0}}
+      }
+    },
+    "assets": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(sfx|bgm|font|emoji)/[A-Za-z0-9][A-Za-z0-9._-]*$"},
+      "additionalProperties": {"$ref": "#/$defs/asset"}
+    }
+  },
+  "$defs": {
+    "license_id": {"enum": ["CC0-1.0", "CC-BY-4.0", "CC-BY-3.0", "OFL-1.1", "Apache-2.0", "MIT"]},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "relpath": {"type": "string", "pattern": "^(?!/)(?!.*\\.\\./)[^\\\\]+$"},
+    "loudness": {
+      "type": "object",
+      "properties": {"lufs": {"type": "number"}, "peak_db": {"type": "number"}}
+    },
+    "asset": {
+      "type": "object",
+      "required": ["type", "pack", "files", "license", "source", "attribution"],
+      "properties": {
+        "type": {"enum": ["sfx", "bgm", "font", "emoji"]},
+        "pack": {"$ref": "#/$defs/relpath", "description": "the pack folder that holds the files, e.g. sfx/v1"},
+        "files": {
+          "type": "object",
+          "description": "key -> file. sfx/bgm/emoji: one key \"main\". font: style -> file (\"Regular\", \"Bold\", \"Black\", \"variable\", \"license\"…)",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["path", "sha256"],
+            "properties": {"path": {"$ref": "#/$defs/relpath"}, "sha256": {"$ref": "#/$defs/sha256"},
+                           "bytes": {"type": "integer", "minimum": 0}}
+          }
+        },
+        "title": {"type": "string"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "aliases": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"}},
+        "deprecated": {"type": "string", "description": "id of the replacement"},
+        "source": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {"url": {"type": "string"}, "author": {"type": "string"}, "title": {"type": "string"},
+                         "retrieved": {"type": "string"}}
+        },
+        "license": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {"id": {"$ref": "#/$defs/license_id"}, "url": {"type": "string"}}
+        },
+        "attribution": {"type": ["string", "null"], "description": "credit line the licence requires, else null"},
+
+        "duration": {"type": "number", "minimum": 0},
+        "loudness": {"$ref": "#/$defs/loudness"},
+        "attack_ms": {"type": "number", "minimum": 0},
+        "roles": {"type": "array", "items": {"enum": ["transition", "text-in", "emphasis", "impact", "ui", "riser",
+                                                      "reveal", "comedy", "ambience", "money", "success", "fail",
+                                                      "camera"]}},
+        "intensity": {"enum": [1, 2, 3]},
+
+        "bpm": {"type": ["number", "null"]},
+        "tempo": {"enum": ["slow", "medium", "medium-fast", "fast"]},
+        "mood": {"type": "array", "items": {"type": "string"}},
+        "energy": {"enum": [1, 2, 3]},
+        "loopable": {"type": "boolean"},
+        "vocals": {"type": "boolean"},
+
+        "family": {"type": "string"},
+        "vietnamese": {"type": "boolean"},
+        "role": {"enum": ["title", "caption", "fun", "elegant", "handwritten"]},
+
+        "codepoint": {"type": "string", "pattern": "^[0-9a-f]{4,6}(_[0-9a-f]{4,6})*$"},
+        "format": {"enum": ["lottie"]},
+        "name": {"type": "string"}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "font"}}},
+         "then": {"required": ["family", "vietnamese"], "properties": {"vietnamese": {"const": true}}},
+         "else": {"properties": {"files": {"required": ["main"]}}}},
+        {"if": {"properties": {"type": {"const": "emoji"}}}, "then": {"required": ["codepoint"]}},
+        {"if": {"properties": {"license": {"properties": {"id": {"enum": ["CC-BY-4.0", "CC-BY-3.0"]}}}}},
+         "then": {"properties": {"attribution": {"type": "string", "minLength": 1}}}}
+      ]
+    }
+  }
+}

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nve import assets, edition, pro, registry
+from nve import assetlib, assets, edition, pro, registry
 from nve.paths import INSTALL_ROOT, PRO_ROOT, NveError
 
 
@@ -55,28 +55,28 @@ def test_install_carries_an_edition_file():
 
 
 @pytest.mark.skipif(not (PRO_ROOT / "python" / "nve_pro").is_dir(), reason="only the Pro repo ships pro/")
-def test_pro_folder_alone_never_unlocks_pro(as_edition, tmp_path, monkeypatch):
-    """Even with pro/ on disk, a Free edition file hides Pro commands, templates/blocks and assets."""
-    fake_pro = tmp_path / "pro"   # pro/packs holds no audio in git any more (ADR 047): use a stand-in pack
-    for rel in ("packs/sfx-extra/zz-pro-sfx.mp3", "packs/bgm/zz-pro-bgm.wav"):
-        (fake_pro / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_pro / rel).write_bytes(b"")
-    monkeypatch.setattr(assets, "PRO_ROOT", fake_pro)
+def test_pro_folder_alone_never_unlocks_pro(as_edition, asset_repo, tmp_path):
+    """Even with pro/ on disk, a Free edition file hides Pro commands, templates/blocks and the Pro asset library."""
+    asset_repo({"assets-pro": {"edition": "pro_assets", "assets": {
+        "sfx/zz-pro-sfx": {"file": "sfx/v1/zz-pro-sfx.m4a", "data": b"pro-sfx"},
+        "bgm/zz-pro-bgm": {"file": "bgm/v1/zz-pro-bgm.m4a", "data": b"pro-bgm", "title": "zz-pro-bgm"}}}})
 
     as_edition({"tier": "free"})
+    assetlib.reset()
     assert not pro.available()
     assert "pro" not in [ns for ns, _ in registry._roots("template", tmp_path)]
     assert "zz-pro-sfx" not in assets.list_assets("sfx", None)
-    assert all(t["source"] != "pro pack" for t in assets.bgm_catalog(None))
+    assert all(t["title"] != "zz-pro-bgm" for t in assets.bgm_catalog(None))
     with pytest.raises(NveError):
         assets.resolve("lib:sfx/zz-pro-sfx")
 
     as_edition({"tier": "pro"})
+    assetlib.reset()
     assert pro.available()
     assert "pro" in [ns for ns, _ in registry._roots("template", tmp_path)]
     assert "zz-pro-sfx" in assets.list_assets("sfx", None)
     assert any(t["title"] == "zz-pro-bgm" for t in assets.bgm_catalog(None))
-    assert assets.resolve("lib:sfx/zz-pro-sfx") == fake_pro / "packs/sfx-extra/zz-pro-sfx.mp3"
+    assert assets.resolve("lib:sfx/zz-pro-sfx").read_bytes() == b"pro-sfx"
 
 
 # ---- build scripts read editions/*.json and keep no list of their own ----
@@ -129,3 +129,15 @@ def test_export_drops_what_only_pro_includes():
         assert sorted(d for d in drop if d.startswith("editions/")) == pro_files
         kept = {i for e in eds.values() if e["tier"] == pub for i in e["include"]}
         assert not kept & set(drop), pub
+
+
+def test_public_bundles_drop_edition_gated_resources(tmp_path):
+    """The Pro asset library entry never reaches a public resources.json (ADR 054)."""
+    pack = _load("pack")
+    f = tmp_path / "resources.json"
+    data = {"whisper-small": {"version": "v1"}, "assets-free": {"kind": "assets"},
+            "assets-pro": {"kind": "assets", "edition": "pro_assets"}}
+    f.write_text(json.dumps(data))
+    assert pack.strip_gated_resources(f, "pro") == [] and json.loads(f.read_text()) == data
+    assert pack.strip_gated_resources(f, "free") == ["assets-pro"]
+    assert set(json.loads(f.read_text())) == {"whisper-small", "assets-free"}
