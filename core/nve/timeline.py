@@ -21,7 +21,8 @@ def segments(video_track: list[dict], speed: float, fps: int) -> list[dict]:
     out, t = [], 0.0
     for r in video_track:
         sp = float(r.get("speed", speed))
-        n = seg_frames(r["in"], r["out"], sp, fps)
+        # `hold`: the frame at `in` frozen for that many seconds (ADR 057)
+        n = max(1, int(round(float(r["hold"]) * fps))) if r.get("hold") else seg_frames(r["in"], r["out"], sp, fps)
         d = n / fps
         out.append({**r, "speed": sp, "frames": n, "out_start": round(t, 4), "out_dur": round(d, 4)})
         t += d
@@ -117,12 +118,46 @@ def load_words(transcript: Path) -> list[dict]:
     return words
 
 
+def _bare(text: str) -> str:
+    return re.sub(r"[^\w]", "", unicodedata.normalize("NFC", text).lower())
+
+
+def word_fixes(fixes: dict[str, str] | None) -> dict[str, str]:
+    """The one-word `text_fixes` (regex -> replacement inside each word)."""
+    return {a: b for a, b in (fixes or {}).items() if not re.search(r"\s", a.strip())}
+
+
+def join_phrases(words: list[dict], fixes: dict[str, str] | None) -> list[dict]:
+    """Multi-word `text_fixes` ("câu lạc bộ": "CLB", "pích cơ bôn": "pickleball"): consecutive words of one source
+    that read as the phrase (case and punctuation ignored) become one word spanning them, keeping the last word's
+    trailing punctuation. Applied before the one-word fixes."""
+    phrases = sorted(((k.split(), v) for k, v in (fixes or {}).items() if re.search(r"\s", k.strip())),
+                     key=lambda kv: -len(kv[0]))
+    if not phrases:
+        return words
+    phrases = [([_bare(t) for t in k], v) for k, v in phrases]
+    out, i = [], 0
+    while i < len(words):
+        for keys, value in phrases:
+            span = words[i:i + len(keys)]
+            if (len(span) == len(keys) and [_bare(w["text"]) for w in span] == keys
+                    and len({w.get("src") for w in span}) == 1):
+                tail = re.search(r"[^\w]*$", span[-1]["text"]).group(0)
+                out.append({**span[0], "text": value + tail, "end": span[-1]["end"]})
+                i += len(keys)
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
+
+
 def output_words(video_track: list[dict], transcripts: dict[str, list[dict]], speed: float, fps: int,
                  fixes: dict[str, str] | None = None, keep_fillers: bool = False) -> list[dict]:
     out: list[dict] = []
     prev = None
     for s in segments(video_track, speed, fps):
-        if s.get("mute"):   # its sound is gone (e.g. replaced by a voice-over): so are its words
+        if s.get("mute") or s.get("hold"):   # its sound is gone (voice-over, freeze frame): so are its words
             prev = None
             continue
         joined = prev is not None and prev["src"] == s["src"] and abs(prev["out"] - s["in"]) < 1e-3
@@ -140,8 +175,6 @@ def output_words(video_track: list[dict], transcripts: dict[str, list[dict]], sp
             text = clean_text(w.get("text", ""))
             if not text or (not keep_fillers and is_filler(text)):
                 continue
-            for a, b in (fixes or {}).items():
-                text = re.sub(a, b, text)
             ws = (max(s["in"], w["start"]) - s["in"]) / s["speed"] + s["out_start"]
             we = (min(s["out"], w["end"]) - s["in"]) / s["speed"] + s["out_start"]
             we = min(we, s["out_start"] + s["out_dur"])
@@ -149,9 +182,14 @@ def output_words(video_track: list[dict], transcripts: dict[str, list[dict]], sp
                 we = ws + 0.05
             out.append({"id": f"w{len(out)}", "text": text, "start": round(ws, 3), "end": round(we, 3), "src": s["src"],
                         "_src_start": w["start"]})
-    for w in out:
+    out = join_phrases(out, fixes)
+    one = word_fixes(fixes)
+    for i, w in enumerate(out):
         w.pop("_src_start", None)
-    return out
+        for a, b in one.items():
+            w["text"] = re.sub(a, b, w["text"])
+        w["id"] = f"w{i}"
+    return [w for w in out if w["text"].strip()]
 
 
 def voice_words(audio_track: list[dict], transcripts: dict[str, list[dict]], duration: float,
@@ -167,10 +205,13 @@ def voice_words(audio_track: list[dict], transcripts: dict[str, list[dict]], dur
             s, e = w["start"] + at, w["end"] + at
             if not text or s >= duration:
                 continue
-            for x, y in (fixes or {}).items():
-                text = re.sub(x, y, text)
             out.append({"text": text, "start": round(s, 3), "end": round(min(e, duration), 3), "src": a["asset"]})
-    return out
+    out = join_phrases(out, fixes)
+    one = word_fixes(fixes)
+    for w in out:
+        for x, y in one.items():
+            w["text"] = re.sub(x, y, w["text"])
+    return [w for w in out if w["text"].strip()]
 
 
 def subtract(ranges: list[list[float]], holes: list[tuple[float, float]], pad: float = 0.12,

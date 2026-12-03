@@ -76,13 +76,25 @@
    "mood": [
     "vui tươi",
     "nhẹ nhàng",
+    "đời thường",
+    "happy",
+    "light",
     "ukulele",
-    "đời thường"
+    "everyday"
    ],
    "tempo": "medium",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 96,
+   "energy": 1,
+   "duration": 90.0,
+   "loudness": {
+    "lufs": -14.0,
+    "peak_db": -1.0
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -108,12 +120,24 @@
    "mood": [
     "hài hước",
     "nghịch ngợm",
-    "vui nhộn"
+    "vui nhộn",
+    "funny",
+    "playful",
+    "quirky"
    ],
    "tempo": "medium",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 123,
+   "energy": 2,
+   "duration": 67.368,
+   "loudness": {
+    "lufs": -14.3,
+    "peak_db": -0.3
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -140,12 +164,25 @@
     "truyền cảm hứng",
     "êm",
     "chuyên nghiệp",
-    "sức khoẻ"
+    "sức khoẻ",
+    "inspiring",
+    "calm",
+    "corporate",
+    "wellness"
    ],
    "tempo": "slow",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 96,
+   "energy": 1,
+   "duration": 90.0,
+   "loudness": {
+    "lufs": -13.9,
+    "peak_db": -1.4
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -172,12 +209,25 @@
     "vui",
     "tươi sáng",
     "năng động",
-    "quảng cáo"
+    "quảng cáo",
+    "happy",
+    "bright",
+    "energetic",
+    "ad"
    ],
    "tempo": "medium-fast",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 103,
+   "energy": 3,
+   "duration": 90.0,
+   "loudness": {
+    "lufs": -14.3,
+    "peak_db": -1.2
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -203,12 +253,24 @@
    "mood": [
     "tinh nghịch",
     "rón rén",
-    "hài"
+    "hài",
+    "playful",
+    "sneaky",
+    "comedy"
    ],
    "tempo": "medium",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 86,
+   "energy": 2,
+   "duration": 90.0,
+   "loudness": {
+    "lufs": -14.4,
+    "peak_db": -1.1
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -233,14 +295,26 @@
    "title": "Wallpaper",
    "mood": [
     "hiện đại",
-    "chill",
     "điện tử",
-    "sản phẩm"
+    "sản phẩm",
+    "modern",
+    "chill",
+    "electronic",
+    "product"
    ],
    "tempo": "medium",
    "tags": [
     "kevin-macleod"
    ],
+   "bpm": 92,
+   "energy": 2,
+   "duration": 90.0,
+   "loudness": {
+    "lufs": -14.0,
+    "peak_db": -1.7
+   },
+   "loopable": false,
+   "vocals": false,
    "source": {
     "url": "https://incompetech.com",
     "author": "Kevin MacLeod",
@@ -264,8 +338,11 @@
    },
    "codepoint": "1f33f",
    "format": "lottie",
+   "name": "herb",
+   "category": "animals-nature",
    "tags": [
-    "noto"
+    "noto",
+    "herb"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f33f/lottie.json",
@@ -289,8 +366,11 @@
    },
    "codepoint": "1f34b",
    "format": "lottie",
+   "name": "lemon",
+   "category": "food-drink",
    "tags": [
-    "noto"
+    "noto",
+    "lemon"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f34b/lottie.json",
@@ -314,8 +394,12 @@
    },
    "codepoint": "1f3af",
    "format": "lottie",
+   "name": "direct-hit",
+   "category": "activities",
    "tags": [
-    "noto"
+    "noto",
+    "direct-hit",
+    "target"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f3af/lottie.json",
@@ -339,8 +423,11 @@
    },
    "codepoint": "1f447",
    "format": "lottie",
+   "name": "point-down",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "point-down"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f447/lottie.json",
@@ -364,8 +451,11 @@
    },
    "codepoint": "1f493",
    "format": "lottie",
+   "name": "beating-heart",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "beating-heart"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f493/lottie.json",
@@ -389,8 +479,14 @@
    },
    "codepoint": "1f4aa",
    "format": "lottie",
+   "name": "muscle",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "muscle",
+    "flex",
+    "bicep",
+    "strong"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4aa/lottie.json",
@@ -414,8 +510,11 @@
    },
    "codepoint": "1f4ac",
    "format": "lottie",
+   "name": "speech-bubble",
+   "category": "symbols",
    "tags": [
-    "noto"
+    "noto",
+    "speech-bubble"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4ac/lottie.json",
@@ -439,8 +538,13 @@
    },
    "codepoint": "1f525",
    "format": "lottie",
+   "name": "fire",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "fire",
+    "burn",
+    "lit"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/lottie.json",
@@ -464,8 +568,11 @@
    },
    "codepoint": "1f604",
    "format": "lottie",
+   "name": "grin",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "grin"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f604/lottie.json",
@@ -489,8 +596,11 @@
    },
    "codepoint": "1f60b",
    "format": "lottie",
+   "name": "yum",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "yum"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60b/lottie.json",
@@ -514,8 +624,11 @@
    },
    "codepoint": "1f60c",
    "format": "lottie",
+   "name": "relieved",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "relieved"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60c/lottie.json",
@@ -539,8 +652,11 @@
    },
    "codepoint": "1f61f",
    "format": "lottie",
+   "name": "worried",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "worried"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f61f/lottie.json",
@@ -564,8 +680,11 @@
    },
    "codepoint": "1f62b",
    "format": "lottie",
+   "name": "distraught",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "distraught"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f62b/lottie.json",
@@ -589,8 +708,11 @@
    },
    "codepoint": "1f631",
    "format": "lottie",
+   "name": "screaming",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "screaming"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f631/lottie.json",
@@ -614,8 +736,11 @@
    },
    "codepoint": "1f634",
    "format": "lottie",
+   "name": "sleep",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "sleep"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f634/lottie.json",
@@ -639,8 +764,11 @@
    },
    "codepoint": "1f929",
    "format": "lottie",
+   "name": "star-struck",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "star-struck"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f929/lottie.json",
@@ -664,8 +792,11 @@
    },
    "codepoint": "1f971",
    "format": "lottie",
+   "name": "yawn",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "yawn"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f971/lottie.json",
@@ -689,8 +820,11 @@
    },
    "codepoint": "1f972",
    "format": "lottie",
+   "name": "happy-cry",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "happy-cry"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f972/lottie.json",
@@ -714,8 +848,12 @@
    },
    "codepoint": "1f9cb",
    "format": "lottie",
+   "name": "bubble-tea",
+   "category": "food-drink",
    "tags": [
-    "noto"
+    "noto",
+    "bubble-tea",
+    "milk-tea"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f9cb/lottie.json",
@@ -739,8 +877,11 @@
    },
    "codepoint": "1f9e0",
    "format": "lottie",
+   "name": "brain",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "brain"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1f9e0/lottie.json",
@@ -764,8 +905,11 @@
    },
    "codepoint": "1fae8",
    "format": "lottie",
+   "name": "shaking-face",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "shaking-face"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/1fae8/lottie.json",
@@ -789,8 +933,11 @@
    },
    "codepoint": "2615",
    "format": "lottie",
+   "name": "hot-beverage",
+   "category": "food-drink",
    "tags": [
-    "noto"
+    "noto",
+    "hot-beverage"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/2615/lottie.json",
@@ -814,8 +961,13 @@
    },
    "codepoint": "26a1",
    "format": "lottie",
+   "name": "electricity",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "electricity",
+    "zap",
+    "lightning"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/26a1/lottie.json",
@@ -839,8 +991,11 @@
    },
    "codepoint": "2728",
    "format": "lottie",
+   "name": "sparkles",
+   "category": "smileys",
    "tags": [
-    "noto"
+    "noto",
+    "sparkles"
    ],
    "source": {
     "url": "https://fonts.gstatic.com/s/e/notoemoji/latest/2728/lottie.json",

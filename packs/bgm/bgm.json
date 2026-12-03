@@ -1,12 +1,12 @@
 {
-  "_doc": "Bundled background music (Standard). Kevin MacLeod, incompetech.com, CC BY 4.0: the credit line MUST appear in the post description (nve writes it to renders/<name>.credits.txt). Trimmed to 90 s and normalised to -14 LUFS; nve loops/fades to the video length.",
+  "_doc": "Bundled background music (Standard). Kevin MacLeod, incompetech.com, CC BY 4.0: the credit line MUST appear in the post description (nve writes it to renders/<name>.credits.txt). Trimmed to 90 s and normalised to -14 LUFS; nve loops/fades to the video length. bpm measured with nve-resources curate.py (_bpm); energy 1-3 by ear; duration and loudness measured on the bundled file.",
   "credit_template": "Music: \"{title}\" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/",
   "tracks": {
-    "carefree":        {"title": "Carefree",        "mood": ["vui tươi", "nhẹ nhàng", "ukulele", "đời thường"], "tempo": "medium"},
-    "life-of-riley":   {"title": "Life of Riley",   "mood": ["vui", "tươi sáng", "năng động", "quảng cáo"], "tempo": "medium-fast"},
-    "fluffing-a-duck": {"title": "Fluffing a Duck", "mood": ["hài hước", "nghịch ngợm", "vui nhộn"], "tempo": "medium"},
-    "sneaky-snitch":   {"title": "Sneaky Snitch",   "mood": ["tinh nghịch", "rón rén", "hài"], "tempo": "medium"},
-    "inspired":        {"title": "Inspired",        "mood": ["truyền cảm hứng", "êm", "chuyên nghiệp", "sức khoẻ"], "tempo": "slow"},
-    "wallpaper":       {"title": "Wallpaper",       "mood": ["hiện đại", "chill", "điện tử", "sản phẩm"], "tempo": "medium"}
+    "carefree":       {"title": "Carefree", "mood": ["vui tươi", "nhẹ nhàng", "đời thường", "happy", "light", "ukulele", "everyday"], "tempo": "medium", "bpm": 96, "energy": 1, "duration": 90.0, "loudness": {"lufs": -14.0, "peak_db": -1.0}, "loopable": false, "vocals": false},
+    "life-of-riley":  {"title": "Life of Riley", "mood": ["vui", "tươi sáng", "năng động", "quảng cáo", "happy", "bright", "energetic", "ad"], "tempo": "medium-fast", "bpm": 103, "energy": 3, "duration": 90.0, "loudness": {"lufs": -14.3, "peak_db": -1.2}, "loopable": false, "vocals": false},
+    "fluffing-a-duck":{"title": "Fluffing a Duck", "mood": ["hài hước", "nghịch ngợm", "vui nhộn", "funny", "playful", "quirky"], "tempo": "medium", "bpm": 123, "energy": 2, "duration": 67.368, "loudness": {"lufs": -14.3, "peak_db": -0.3}, "loopable": false, "vocals": false},
+    "sneaky-snitch":  {"title": "Sneaky Snitch", "mood": ["tinh nghịch", "rón rén", "hài", "playful", "sneaky", "comedy"], "tempo": "medium", "bpm": 86, "energy": 2, "duration": 90.0, "loudness": {"lufs": -14.4, "peak_db": -1.1}, "loopable": false, "vocals": false},
+    "inspired":       {"title": "Inspired", "mood": ["truyền cảm hứng", "êm", "chuyên nghiệp", "sức khoẻ", "inspiring", "calm", "corporate", "wellness"], "tempo": "slow", "bpm": 96, "energy": 1, "duration": 90.0, "loudness": {"lufs": -13.9, "peak_db": -1.4}, "loopable": false, "vocals": false},
+    "wallpaper":      {"title": "Wallpaper", "mood": ["hiện đại", "điện tử", "sản phẩm", "modern", "chill", "electronic", "product"], "tempo": "medium", "bpm": 92, "energy": 2, "duration": 90.0, "loudness": {"lufs": -14.0, "peak_db": -1.7}, "loopable": false, "vocals": false}
   }
 }

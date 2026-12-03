@@ -28,7 +28,8 @@ nve taste add "<what they said>" [--set style.caption.size=0.07] [--max stamps_p
   `stamps_per_min`, `cards_per_min`, `overlays_per_min`, `emoji_per_min`, `sfx_per_min` (block sounds
   included), `bgm_volume`, `caption_words_max`. `nve taste metrics <p>` shows the current values.
 - `--ban-sfx` / `--ban-bgm`: never these sounds/tracks (names from `nve assets list`). Banned SFX go into
-  `style.ban_sfx`, so block default sounds skip them too.
+  `style.ban_sfx`, so block default sounds skip them too: a cue then picks another sound of its kind. A concept
+  (`--ban-sfx pop`) bans every sound of it; `*` means no SFX at all.
 - `--template`: only when the remark is about that kind of video ("for product ads, no captions").
 - `--from skill`: a rule you learned yourself (not the user's words). Only the user's own feedback is `user`.
 - A remark with no machine part is still worth recording: it shows up in `taste prompt`.

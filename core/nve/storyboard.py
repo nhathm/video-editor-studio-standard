@@ -28,7 +28,7 @@ def validate(sb: dict) -> list[str]:
     for i, r in enumerate(sb["tracks"]["video"]):
         if r["src"] not in src_ids:
             errors.append(f"tracks/video/{i}: unknown source '{r['src']}'")
-        if r["out"] <= r["in"]:
+        if r["out"] < r["in"] or (r["out"] == r["in"] and not r.get("hold")):   # a freeze frame has out = in
             errors.append(f"tracks/video/{i}: out ({r['out']}) must be after in ({r['in']})")
     o = sb["output"]
     dur = total_duration(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]) if sb["tracks"]["video"] else 0
@@ -68,6 +68,8 @@ def lint(sb: dict, duration: float) -> list[str]:
             out.append(f"tracks/audio/{i}: voice clip without a transcript: it gets no captions")
     if sb["tracks"]["video"]:
         out += transitions.resolve(sb, segments(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]))[1]
+    from nve import effects
+    out += effects.check(sb)
     return out
 
 
@@ -82,7 +84,9 @@ def apply_template(sb: dict, template: dict) -> dict:
 
 
 def transcripts_for(prj_path: Path, sb: dict) -> dict[str, list[dict]]:
-    return {s["id"]: load_words(prj_path / s["transcript"]) if s.get("transcript") else [] for s in sb["sources"]}
+    """Words of each source; none for a source whose sound is muted (`audio: "mute"`), like a muted range."""
+    return {s["id"]: load_words(prj_path / s["transcript"]) if s.get("transcript") and s.get("audio") != "mute" else []
+            for s in sb["sources"]}
 
 
 def words_out(prj_path: Path, sb: dict) -> list[dict]:
@@ -131,6 +135,10 @@ def to_markdown(prj_path: Path, sb: dict, labels: dict | None = None) -> str:
     for i, s in enumerate(segs):
         said = _said(words, s["out_start"], s["out_start"] + s["out_dur"])
         note = s.get("note", "")
+        fx = ([f"freeze {s['hold']}s"] if s.get("hold") else []) + (["smooth"] if s.get("smooth") else []) \
+            + [e.get("id", "?") for e in s.get("effects") or []]
+        if fx:
+            note = (note + " · " if note else "") + "fx: " + ", ".join(fx)
         lines.append(f"| {i + 1} | {_fmt(s['out_start'])}–{_fmt(s['out_start'] + s['out_dur'])} | {s['src']} | "
                      f"{s['in']:.2f}→{s['out']:.2f} | {(note + ' · ') if note else ''}{said[:90]} |")
     ovs = sorted(sb["tracks"].get("overlay", []), key=lambda x: x["start"])
@@ -148,7 +156,8 @@ def to_markdown(prj_path: Path, sb: dict, labels: dict | None = None) -> str:
         lines += ["", "## Sound", ""]
         for a in auds:
             when = f" at {_fmt(a['at'])}" if "at" in a else ""
-            lines.append(f"- {a['kind']}: `{a['asset']}`{when} · vol {a.get('volume', 1)}")
+            what = a.get("asset") or "cue " + "/".join(str(a[k]) for k in ("cue", "concept", "intensity") if a.get(k))
+            lines.append(f"- {a['kind']}: `{what}`{when} · vol {a.get('volume', 1)}")
     fixed = []
     for s in sb["sources"]:
         if s.get("transcript"):

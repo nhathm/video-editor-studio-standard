@@ -1,6 +1,8 @@
 """Asset libraries in the `nve.assets/1` catalog format (ADR 054). The only module that reads asset catalogs.
 
 Sources, first match wins:
+    0. the user's personal library, <workspace>/library/catalog.json (ADR 056): looked up by name only; `find`,
+       `names` and SFX cues leave it out unless asked (`personal=True`), because reuse is always asked first
     1. asset repos listed in resources.json ("kind": "assets"), in file order; an entry with "edition": "<feature>"
        is used only when `edition.has(feature)` (the Pro library: "pro_assets")
     2. the packs bundled in the install (packs/catalog.json), so nve renders with no network
@@ -25,7 +27,9 @@ from nve.util import log
 SCHEMA = "nve.assets/1"
 SCHEMA_PATH = Path(__file__).parent / "schema" / "assets.schema.json"
 BUNDLED = INSTALL_ROOT / "packs" / "catalog.json"
-LIB_TYPES = {"sfx": "sfx", "bgm": "bgm", "font": "font", "lottie": "emoji", "emoji": "emoji"}
+LIB_TYPES = {"sfx": "sfx", "bgm": "bgm", "font": "font", "lottie": "emoji", "emoji": "emoji", "broll": "broll",
+             "img": "img"}
+PERSONAL = "workspace"   # Source.name of the personal library
 
 
 @dataclass
@@ -83,11 +87,21 @@ def _load_remote(rid: str, e: dict, fetch: bool) -> Source | None:
 
 def sources(fetch: bool = True) -> list[Source]:
     """Usable sources in lookup order. fetch=False: only catalogs already on disk (no network)."""
-    key = "fetch" if fetch else "local"
+    from nve import resources
+    from nve.paths import find_workspace
+    ws = find_workspace()
+    key = f"{'fetch' if fetch else 'local'}|{ws}"
     if key in _cache:
         return _cache[key]
-    from nve import resources
     out: list[Source] = []
+    mine = personal_catalog_path(ws) if ws else None
+    if mine and mine.exists():
+        data = json.loads(mine.read_text(encoding="utf-8"))
+        errs = validate(data)
+        if errs:
+            log(f"{mine}: not {SCHEMA} ({errs[0]}); the personal library is skipped")
+        else:
+            out.append(Source(PERSONAL, mine.parent, data))
     for rid, e in resources.asset_sources().items():
         feat = e.get("edition")
         if feat and not edition.has(feat):
@@ -99,6 +113,10 @@ def sources(fetch: bool = True) -> list[Source]:
         out.append(Source("bundled", BUNDLED.parent, json.loads(BUNDLED.read_text(encoding="utf-8"))))
     _cache[key] = out
     return out
+
+
+def personal_catalog_path(ws: Path) -> Path:
+    return ws / "library" / "catalog.json"
 
 
 def _norm(ref: str) -> str:
@@ -139,12 +157,15 @@ def resolve(aid: str) -> Path | None:
 
 
 def find(typ: str, roles: list[str] | None = None, tags: list[str] | None = None,
-         mood: list[str] | None = None) -> list[dict]:
-    """Assets of a type matching every role and tag given and any mood given; shadowed ids appear once."""
+         mood: list[str] | None = None, personal: bool = False) -> list[dict]:
+    """Assets of a type matching every role and tag given and any mood given; shadowed ids appear once.
+    personal=False (default): the shipped libraries only; personal=True: the user's personal library only."""
     typ = LIB_TYPES.get(typ, typ)
     seen: set[str] = set()
     out = []
     for s in sources():
+        if (s.name == PERSONAL) != personal:
+            continue
         for aid, a in s.data["assets"].items():
             if a["type"] != typ or aid in seen or a.get("deprecated"):
                 continue
@@ -157,6 +178,74 @@ def find(typ: str, roles: list[str] | None = None, tags: list[str] | None = None
                 continue
             out.append({"id": aid, "library": s.name, **{k: v for k, v in a.items() if k != "files"}})
     return out
+
+
+def is_banned(a: dict, banned: set[str]) -> bool:
+    """A taste ban (style.ban_sfx, ADR 055) names an asset id, an alias, a file name, a concept, or "*" for all."""
+    if not banned:
+        return False
+    if "*" in banned:
+        return True
+    names = {a["id"].split("/", 1)[1], a.get("concept"), *a.get("aliases", [])}
+    names |= {Path(f["path"]).stem for f in a.get("files", {}).values()}
+    return bool(names & banned)
+
+
+def sfx_candidates(cue: dict, banned: set[str] | None = None) -> list[dict]:
+    """Sound effects that fit a cue (ADR 055), best fit only, sorted by id.
+
+    Role and bans always apply. Then, each only when it leaves something: the concept, the closest intensity,
+    `max_len` (longest file), and a hit inside the played part when `max` caps playback. Last, only the first
+    library in lookup order that still has a sound (Pro library first in Pro)."""
+    banned = set(banned or [])
+    pool = []
+    seen: set[str] = set()
+    for s in sources():
+        if s.name == PERSONAL:   # the user's saved sounds are used only when they say so (ADR 056)
+            continue
+        for aid, a in s.data["assets"].items():
+            if a["type"] != "sfx" or aid in seen or a.get("deprecated"):
+                continue
+            seen.add(aid)
+            a = {"id": aid, "library": s.name, **a}
+            if cue["cue"] in a.get("roles", []) and not is_banned(a, banned):
+                pool.append(a)
+
+    def narrow(keep) -> None:
+        nonlocal pool
+        kept = [a for a in pool if keep(a)]
+        if kept:
+            pool = kept
+
+    if cue.get("concept"):
+        narrow(lambda a: a.get("concept") == cue["concept"])
+    if cue.get("intensity") and pool:
+        want = int(cue["intensity"])
+        best = min(abs(a.get("intensity", 2) - want) for a in pool)
+        narrow(lambda a: abs(a.get("intensity", 2) - want) == best)
+    if cue.get("max_len"):
+        narrow(lambda a: a.get("duration", 0) <= float(cue["max_len"]))
+    if cue.get("max"):
+        narrow(lambda a: a.get("attack_ms", 0) / 1000 + 0.1 <= float(cue["max"]))
+    if pool:   # the earliest library with a fitting sound wins: the Pro library before the public one in Pro
+        first = pool[0]["library"]
+        pool = [a for a in pool if a["library"] == first]
+    return sorted(pool, key=lambda a: a["id"])
+
+
+def cue_key(cue: dict) -> str:
+    return f"{cue['cue']}/{cue.get('concept') or ''}/{cue.get('intensity') or ''}"
+
+
+def pick_sfx(cue: dict, seed: str, nth: int = 0, banned: set[str] | None = None) -> dict | None:
+    """The sound for the `nth` use of this cue in a video: deterministic for a project (`seed`), the next candidate
+    on each repeat. None when nothing fits (no library offline, or every candidate banned)."""
+    import zlib
+    pool = sfx_candidates(cue, banned)
+    if not pool:
+        return None
+    start = zlib.crc32(f"{seed}|{cue_key(cue)}".encode())
+    return pool[(start + nth) % len(pool)]
 
 
 def names(typ: str) -> set[str]:

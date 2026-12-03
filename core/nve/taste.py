@@ -164,6 +164,13 @@ def _asset_name(ref: str) -> str:
     return ref.rsplit("/", 1)[-1].rsplit(".", 1)[0]
 
 
+def _sfx_name(x) -> str:
+    """Name a ban can match: the file name of an `asset`, else the concept (or role) of a cue (ADR 055)."""
+    if isinstance(x, list):
+        return _asset_name(x[0])
+    return _asset_name(x["asset"]) if x.get("asset") else (x.get("concept") or x.get("cue") or "")
+
+
 def metrics(sb: dict, duration: float, ws: Path | None = None) -> dict:
     from nve import registry
     mins = max(duration, 1.0) / 60
@@ -199,9 +206,8 @@ def check(sb: dict, duration: float, ws: Path, chain: list[str] | None = None) -
     if not rules:
         return []
     m = metrics(sb, duration, ws)
-    used_sfx = {_asset_name(x[0] if isinstance(x, list) else x.get("asset", ""))
-                for o in sb["tracks"].get("overlay", []) for x in o.get("sfx", [])}
-    used_sfx |= {_asset_name(a["asset"]) for a in sb["tracks"].get("audio", []) if a["kind"] == "sfx"}
+    used_sfx = {_sfx_name(x) for o in sb["tracks"].get("overlay", []) for x in o.get("sfx", [])}
+    used_sfx |= {_sfx_name(a) for a in sb["tracks"].get("audio", []) if a["kind"] == "sfx"}
     used_bgm = {_asset_name(a["asset"]) for a in sb["tracks"].get("audio", []) if a["kind"] == "bgm"}
     banned_in_style = set((sb.get("style") or {}).get("ban_sfx", []))
     out = []

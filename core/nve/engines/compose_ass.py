@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 from nve.compose_plan import measurer, plain, rich
-from nve import assetlib, encode
+from nve import assetlib, audiomix, encode
 from nve.engines import Ctx, Engine, EngineError
 from nve.util import duration, run
 
@@ -501,12 +501,13 @@ class Ass(Engine):
         if plan["bgm"]:
             inputs += ["-stream_loop", "-1", "-i", plan["bgm"]["path"]]
             achain.append(f"[{n}:a]atrim=0:{END:.3f},afade=t=in:d=0.4,afade=t=out:st={max(0, END - 1.5):.3f}:d=1.5,"
-                          f"volume={plan['bgm']['volume']}[bgm]")
+                          f"volume={plan['bgm']['volume']}"
+                          + (f",{audiomix.duck_filter(plan['bgm'])}" if plan["bgm"].get("duck") else "") + "[bgm]")
             mix.append("[bgm]")
             n += 1
         for x in plan["sfx"]:
-            d = min(END - x["at"], x.get("max") or 99, duration(Path(x["path"])))
-            if d <= 0.05:
+            d = min(x.get("dur") or duration(Path(x["path"])), END - x["at"])
+            if d <= 0:
                 continue
             inputs += ["-i", x["path"]]
             ms = int(x["at"] * 1000)

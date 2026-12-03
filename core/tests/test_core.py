@@ -73,6 +73,24 @@ def test_output_words_speed_fillers_fixes():
     assert fast[0]["start"] == pytest.approx((1.0 - 0.88) / 1.25, abs=1e-3)
 
 
+def test_multi_word_text_fixes_join_words():
+    words = [{"text": t, "start": a, "end": b, "type": "word"} for t, a, b in [
+        ("Câu", 0.0, 0.2), ("lạc", 0.2, 0.4), ("bộ", 0.4, 0.6), ("pích", 0.7, 0.8), ("cơ", 0.8, 0.9),
+        ("bôn!", 0.9, 1.1), ("Inbốc", 1.2, 1.5)]]
+    fixes = {"câu lạc bộ": "CLB", "Pích Cơ Bôn": "pickleball", "Inbốc": "Inbox"}
+    ws = timeline.output_words([{"src": "a", "in": 0, "out": 2}], {"a": words}, 1.0, 30, fixes)
+    assert [(w["text"], w["start"], w["end"]) for w in ws] == [
+        ("CLB", 0.0, 0.6), ("pickleball!", 0.7, 1.1), ("Inbox", 1.2, 1.5)]
+    assert [w["id"] for w in ws] == ["w0", "w1", "w2"]
+    vo = timeline.voice_words([{"kind": "voice", "asset": "voice/vo1.wav", "transcript": "t", "at": 1.0}],
+                              {"t": words}, 10.0, fixes)
+    assert [w["text"] for w in vo] == ["CLB", "pickleball!", "Inbox"] and vo[0]["start"] == 1.0
+    # words of two sources never join
+    two = timeline.join_phrases([{"text": "câu", "src": "a", "start": 0, "end": 1}, {"text": "lạc", "src": "b", "start": 1, "end": 2},
+                                 {"text": "bộ", "src": "b", "start": 2, "end": 3}], fixes)
+    assert len(two) == 3
+
+
 def test_segments_are_frame_exact():
     seg = timeline.segments([{"src": "a", "in": 0.0, "out": 1.01}], 1.15, 30)[0]
     assert seg["frames"] == round(1.01 / 1.15 * 30)
@@ -346,9 +364,15 @@ def test_banned_sfx_skipped_in_compose(tmp_path):
     names = {Path(s["path"]).stem for s in plan["sfx"]}
     assert names
     ban = sorted(names)[0]
-    sb["style"]["ban_sfx"] = [ban]
+    sb["style"]["ban_sfx"] = [ban]          # a cue picks another sound of its kind instead of going silent (ADR 055)
     plan2 = compose_plan.build(sb, words, tmp_path / "cut.mp4", 26.0, tmp_path, None)
-    assert ban not in {Path(s["path"]).stem for s in plan2["sfx"]} and len(plan2["sfx"]) < len(plan["sfx"])
+    assert ban not in {Path(s["path"]).stem for s in plan2["sfx"]} and len(plan2["sfx"]) == len(plan["sfx"])
+    sb["style"]["ban_sfx"] = ["pop"]        # a concept bans every sound of it
+    plan3 = compose_plan.build(sb, words, tmp_path / "cut.mp4", 26.0, tmp_path, None)
+    from nve import assetlib
+    assert all(assetlib.lookup(f"sfx/{Path(s['path']).stem}")[2].get("concept") != "pop" for s in plan3["sfx"])
+    sb["style"]["ban_sfx"] = ["*"]
+    assert compose_plan.build(sb, words, tmp_path / "cut.mp4", 26.0, tmp_path, None)["sfx"] == []
 
 
 # ── reference analysis: shot detection on synthetic clips with known answers ──
@@ -606,8 +630,9 @@ def test_plan_has_hook_frame_transitions_and_their_sfx(tmp_path):
     f = plan["frames"][0]
     assert (f["w"], f["h"], f["is_video"]) == (540, 540, False)
     assert plan["transitions"] == [{"at": 2.0, "type": "whip", "duration": 0.26}]
-    stems = {Path(x["path"]).stem for x in plan["sfx"]}
-    assert {assets.resolve(f"lib:sfx/{n}").stem for n in ("whoosh", "whoosh-short", "pop")} <= stems  # old names may be aliases
+    from nve import assetlib
+    concepts = {assetlib.lookup(f"sfx/{Path(x['path']).stem}")[2].get("concept") for x in plan["sfx"]}
+    assert {"whoosh", "pop"} <= concepts                                       # block and transition cues (ADR 055)
     ass = build_ass(plan)
     assert "\\p1" in ass and "\\clip(" in ass and "\\h" in ass                  # word box + hook marker + spacing
 
@@ -651,3 +676,30 @@ def test_voice_over_words_and_muted_range(tmp_path):
     assert not SB.lint(sb, 4.0)
     sb["tracks"]["audio"][0].pop("transcript")
     assert any("without a transcript" in x for x in SB.lint(sb, 4.0))
+
+
+def test_storyboard_markdown_shows_sfx_cues(tmp_path):
+    """A cue has no `asset` (ADR 055): the G1 summary names its role/concept instead of failing."""
+    from nve import storyboard as SB
+    sb = {"schema": "nve.storyboard/1", "project": "p", "template": "core:product-ad", "cut_strategy": "visual",
+          "output": {"width": 1080, "height": 1920, "fps": 30},
+          "style": {}, "sources": [], "tracks": {"video": [], "overlay": [], "audio": [
+              {"kind": "bgm", "asset": "lib:bgm/carefree", "volume": 0.1},
+              {"kind": "sfx", "cue": "impact", "concept": "boom", "intensity": 3, "at": 2.0, "volume": 0.9}]}}
+    md = SB.to_markdown(tmp_path, sb, {})
+    assert "`cue impact/boom/3` at" in md and "`lib:bgm/carefree`" in md
+
+
+def test_muted_source_has_no_captions(tmp_path):
+    """sources[].audio = "mute" drops that source's words, like a muted range (whisper guesses on court noise)."""
+    import json as _json
+
+    from nve import storyboard as SB
+    (tmp_path / "analysis" / "transcripts").mkdir(parents=True)
+    (tmp_path / "analysis" / "transcripts" / "a.json").write_text(_json.dumps(
+        {"words": [{"text": "Nói", "start": 0.1, "end": 0.4}, {"text": "chơi", "start": 0.4, "end": 0.8}]}))
+    sb = {"output": {"fps": 30}, "sources": [{"id": "a", "transcript": "analysis/transcripts/a.json"}],
+          "tracks": {"video": [{"src": "a", "in": 0, "out": 2}], "audio": []}}
+    assert [w["text"] for w in SB.words_out(tmp_path, sb)] == ["Nói", "chơi"]
+    sb["sources"][0]["audio"] = "mute"
+    assert SB.words_out(tmp_path, sb) == []

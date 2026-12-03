@@ -445,9 +445,12 @@ def _segments(prj: Project, sb: dict, xfades: list | None = None) -> list[dict]:
         segs[t["i"]]["pad_in"] = segs[t["i"]].get("pad_in", 0) + k // 2
         if xfades is not None:
             xfades.append({"i": t["i"], "frames": k, "xfade": t["xfade"]})
+    from nve import compose_plan, effects
+    for s, fx in zip(segs, effects.resolve(sb, segs, fps, compose_plan.font_path)):
+        s["fx"] = fx
     for s in segs:
         info = infos.get(s["src"], {})
-        muted = s.get("mute") or srcs[s["src"]].get("audio") == "mute"
+        muted = s.get("mute") or s.get("hold") or srcs[s["src"]].get("audio") == "mute"
         s.update({"path": str(prj.p(srcs[s["src"]]["path"])), "kind": info.get("kind", srcs[s["src"]].get("kind", "video")),
                   "hdr": info.get("hdr", False), "has_audio": info.get("has_audio", False) and not muted})
     return segs

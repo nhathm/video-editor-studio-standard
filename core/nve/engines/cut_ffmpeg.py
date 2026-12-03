@@ -6,7 +6,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from nve import encode
+from nve import effects, encode
 from nve.engines import Ctx, Engine, EngineError
 from nve.looks import ffmpeg_filter, numpy_pipeline
 from nve.util import log, run
@@ -55,13 +55,23 @@ class FfmpegCut(Engine):
             if s["kind"] == "image":
                 inp = ["-loop", "1", "-t", f"{n / FPS + 0.2:.3f}", "-i", s["path"]]
                 vf = f"{fit},fps={FPS}"
+            elif s.get("hold"):   # freeze frame (ADR 057): the frame at `in`, repeated
+                inp = ["-ss", f"{s['in']:.3f}", "-t", "0.5", "-i", s["path"]]
+                vf = f"{pre}trim=end_frame=1,setpts=PTS-STARTPTS,{fit},loop=loop={n}:size=1:start=0,setpts=N/{FPS}/TB"
+            elif s.get("smooth") and sp < 1:   # motion-interpolated slow motion instead of repeated frames
+                inp = ["-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"]]
+                vf = (f"{pre}setpts=PTS-STARTPTS,{fit},minterpolate=fps={FPS / sp:.4f}:mi_mode=mci:mc_mode=aobmc:"
+                      f"me_mode=bidir:vsbmc=1,setpts=PTS/{sp:.5f},fps={FPS}")
             else:
                 inp = ["-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"]]
                 vf = f"{pre}setpts=(PTS-STARTPTS)/{sp:.5f},fps={FPS},{fit}"
             enc = [*codec, "-r", str(FPS)]
-            if grade is None:
+            fx = s.get("fx") or []
+            ffx = effects.ffmpeg_chain(fx, FPS)          # filter effects run in ffmpeg, after the colour look
+            pfx = effects.frame_fn(fx, W, H, FPS)        # frame effects need the frame pipe
+            if grade is None and pfx is None:
                 look = ffmpeg_filter(job.get("look", "none"))
-                run(["ffmpeg", "-v", "error", "-y", *inp, "-vf", vf + (f",{look}" if look else "") + ",format=yuv420p",
+                run(["ffmpeg", "-v", "error", "-y", *inp, "-vf", vf + (f",{look}" if look else "") + (f",{ffx}" if ffx else "") + ",format=yuv420p",
                      "-frames:v", str(n), "-an", *enc, str(vo)])
                 got = int(run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
                                "stream=nb_read_frames", "-of", "csv=p=0", str(vo)]).stdout.strip() or 0)
@@ -71,7 +81,14 @@ class FfmpegCut(Engine):
                          "-frames:v", str(n), *enc, str(tmp)])
                     tmp.replace(vo)
             else:
-                self._pipe(inp, vf, n, W, H, FPS, enc, vo, grade)
+                look = "" if grade else ffmpeg_filter(job.get("look", "none"))
+                pvf = vf + (f",{look}" if look else "") + (f",{ffx}" if ffx else "")
+
+                def fn(frame, k, grade=grade, pfx=pfx):
+                    if grade:
+                        frame = grade(frame)
+                    return pfx(frame, k) if pfx else frame
+                self._pipe(inp, pvf, n, W, H, FPS, enc, vo, fn)
             if s.get("has_audio") and s["kind"] != "image":
                 af = ",".join(x for x in (atempo_chain(sp), "aresample=48000", "aformat=channel_layouts=stereo",
                                           "afade=t=in:d=0.03", f"afade=t=out:st={max(0, d - 0.03):.3f}:d=0.03",
@@ -113,13 +130,16 @@ class FfmpegCut(Engine):
             vin = ["-i", str(vx)]
         else:
             vin = ["-f", "concat", "-safe", "0", "-i", str(work / "v.txt")]
+        # apad: the video sets the length. Some ffmpeg builds (Ubuntu 6.1.1) end loudnorm's output a little early,
+        # and -shortest would then drop the last video frames.
         run(["ffmpeg", "-v", "error", "-y", *vin, "-i", str(a_all),
-             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest",
              "-movflags", "+faststart", str(out)])
         return {"out": str(out), "segments": len(vlist), "graded_with": "numpy" if grade else "ffmpeg"}
 
     @staticmethod
-    def _pipe(inp, vf, n, W, H, FPS, enc, vo, grade) -> None:
+    def _pipe(inp, vf, n, W, H, FPS, enc, vo, fn) -> None:
+        """Decode to raw BGR, run fn(frame, index) on every frame (colour look, frame effects), encode."""
         import numpy as np
         dec = subprocess.Popen(["ffmpeg", "-v", "error", *inp, "-vf", vf + ",format=bgr24", "-frames:v", str(n),
                                 "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
@@ -130,7 +150,7 @@ class FfmpegCut(Engine):
             b = dec.stdout.read(size)
             if len(b) < size:
                 break
-            last = grade(np.frombuffer(b, np.uint8).reshape(H, W, 3)).tobytes()
+            last = np.ascontiguousarray(fn(np.frombuffer(b, np.uint8).reshape(H, W, 3), k)).tobytes()
             e.stdin.write(last)
             k += 1
         if last is None:

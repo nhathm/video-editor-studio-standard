@@ -33,8 +33,8 @@
   "assets-free": {
     "kind": "assets",
     "repo": "https://github.com/nhathm/nve-resources.git",
-    "catalog": "assets/catalog/v4.json",
-    "sha256": "a73e0474a3d9351577a2667731c5c28879bfa2a5076cceefed6abef663d83eb6",
+    "catalog": "assets/catalog/v6.json",
+    "sha256": "3ad01d2b9ff6d998d5ce7f94bbb08d517139bd6aaa3cee49f5b7d886ecab563b",
     "size_mb": 160,
     "license": "CC0-1.0 / CC-BY-4.0 (per asset in the catalog; see LICENSES.md in the repo)"
   }

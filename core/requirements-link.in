@@ -1,0 +1,3 @@
+# yt-dlp for links: `nve assets from-link` (every edition) and `nve ref` (Pro). Pinned like everything else; `nve update-ytdlp` upgrades it on request,
+# because video sites change faster than nve releases (ADR 049).
+yt-dlp

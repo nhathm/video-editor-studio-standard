@@ -17,7 +17,8 @@ from nve import assetlib
 from nve.paths import INSTALL_ROOT, NveError
 from nve.util import log
 
-EXTS = {"sfx": (".mp3", ".wav", ".m4a"), "bgm": (".wav", ".mp3", ".m4a"), "img": (".png", ".jpg", ".jpeg", ".webp"),
+EXTS = {"sfx": (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"), "bgm": (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac"),
+        "broll": (".mp4", ".mov", ".m4v", ".webm", ".mkv"), "img": (".png", ".jpg", ".jpeg", ".webp"),
         "font": (".ttf", ".otf", ".woff2"), "lottie": (".json",)}
 # Bundled folders that have no catalog yet (catalog types are found through nve.assetlib).
 PACK_DIRS = {"img": ["img"]}
@@ -95,6 +96,8 @@ def list_assets(typ: str, workspace: Path | None, detail: bool = False):
         return bgm_catalog(workspace)
     if detail and typ == "sfx":
         return sfx_catalog(workspace)
+    if detail and typ in ("emoji", "lottie"):
+        return emoji_catalog(workspace)
     names: set[str] = set()
     for d in _workspace_dirs(typ, workspace) + _pack_dirs(typ):
         if d.is_dir():
@@ -113,8 +116,9 @@ def _origin(a: dict) -> str:
 
 def sfx_catalog(workspace: Path | None) -> list[dict]:
     """Every usable sound effect: catalog entries with roles/tags, then workspace and on-demand names."""
-    out = [{"ref": f"lib:sfx/{a['id'].split('/', 1)[1]}", "roles": a.get("roles", []), "tags": a.get("tags", []),
-            "duration": a.get("duration"), "intensity": a.get("intensity"), "source": _origin(a),
+    out = [{"ref": f"lib:sfx/{a['id'].split('/', 1)[1]}", "concept": a.get("concept"), "roles": a.get("roles", []),
+            "tags": a.get("tags", []), "duration": a.get("duration"), "intensity": a.get("intensity"),
+            "source": _origin(a),
             "credit_required": bool(a.get("attribution"))} for a in assetlib.find("sfx")]
     seen = {x["ref"] for x in out}
     for n in list_assets("sfx", workspace):
@@ -124,19 +128,29 @@ def sfx_catalog(workspace: Path | None) -> list[dict]:
     return out
 
 
+def emoji_catalog(workspace: Path | None, category: str | None = None) -> list[dict]:
+    """Every animated emoji usable without a download: codepoint (what the stamp `emoji` prop takes), name, Noto
+    category and tags. Other Noto codepoints still work; they are downloaded into the workspace on first use."""
+    out = [{"codepoint": a["codepoint"], "name": a.get("name"), "category": a.get("category"),
+            "tags": [t for t in a.get("tags", []) if t != "noto"], "source": _origin(a),
+            "credit_required": bool(a.get("attribution"))} for a in assetlib.find("emoji")]
+    seen = {x["codepoint"] for x in out}
+    if workspace and (workspace / "library" / "emoji-noto").is_dir():
+        for f in sorted((workspace / "library" / "emoji-noto").glob("*.json")):
+            if f.stem not in seen:
+                out.append({"codepoint": f.stem, "name": None, "category": None, "tags": [],
+                            "source": "workspace library (Noto, CC BY 4.0)", "credit_required": True})
+    if category:
+        out = [x for x in out if x["category"] == category]
+    return sorted(out, key=lambda x: (x["category"] or "~", x["name"] or x["codepoint"]))
+
+
 def bgm_catalog(workspace: Path | None) -> list[dict]:
-    """Every usable music track with its mood tags, source and whether a credit line is required."""
-    import json
+    """Every music track of the shipped libraries with its mood tags, source and whether a credit line is required.
+    The user's saved tracks are listed apart (`nve assets list bgm --mine`, ADR 056): offered, never auto-picked."""
     out = [{"ref": f"lib:bgm/{a['id'].split('/', 1)[1]}", "title": a.get("title", a["id"]), "mood": a.get("mood", []),
             "tempo": a.get("tempo"), "bpm": a.get("bpm"), "energy": a.get("energy"), "duration": a.get("duration"),
             "source": _origin(a), "credit_required": bool(a.get("attribution"))} for a in assetlib.find("bgm")]
-    if workspace and (workspace / "library" / "bgm").is_dir():
-        for d in sorted((workspace / "library" / "bgm").iterdir()):
-            meta = d / "meta.json" if d.is_dir() else None
-            info = json.loads(meta.read_text()) if meta and meta.exists() else {}
-            out.append({"ref": f"lib:bgm/{d.stem if d.is_file() else d.name}", "title": info.get("title", d.stem),
-                        "mood": info.get("mood", []), "source": info.get("source", "library"),
-                        "credit_required": bool(info.get("credit"))})
     return out
 
 

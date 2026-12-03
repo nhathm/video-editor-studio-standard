@@ -35,20 +35,21 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
        "props": {"text": "NGHIỆN TRÀ SỮA", "emoji": ["1f9cb"]}},
       {"block": "core:stamp.slam", "start": 1.32, "end": 3.75,
        "props": {"text": "SỢ TĂNG CÂN|SỢ VÒNG 2 TO", "emoji": ["1f631", "1f62b"], "alt": true},
-       "sfx": [["error", 0.35, 0.25]]},  // extra SFX: [name, seconds after start, volume]
+       "sfx": [{"cue": "fail", "concept": "error-beep", "at": 0.35, "volume": 0.25}]},  // extra SFX, at = after start
       {"block": "core:card.image", "start": 3.82, "end": 5.15,
        "props": {"img": "assets/unimate.png", "label": "UNIMATE"}}
     ],
     "audio": [
       {"kind": "bgm", "asset": "lib:bgm/carefree", "volume": 0.1},
-      {"kind": "sfx", "asset": "lib:sfx/notification", "at": 19.2, "volume": 0.45}
+      {"kind": "sfx", "cue": "ui", "concept": "notification", "at": 19.2, "volume": 0.45}
       // voice-over: {"kind": "voice", "asset": "voice/vo1.wav", "transcript": "analysis/transcripts/vo1.json",
       //               "at": 0.0, "volume": 1}  -> its words become captions from `at`
     ]
   },
   "cover": {"text": "UNIMATE|TRÀ CHANH GỪNG", "at": 3.0, "emoji": ["1f34b"],  // output time of the frame
             "prepend": true, "seconds": 1.0},     // also show it as the first second of the video
-  "text_fixes": {"Tranh": "Chanh", "Inbốc": "Inbox"},   // regex -> replacement, captions only
+  "text_fixes": {"Tranh": "Chanh", "Inbốc": "Inbox",   // one word: regex -> replacement, captions only
+                 "câu lạc bộ": "CLB"},                  // several words (case/punctuation ignored): joined into one
   "engines": {},                        // pin one, e.g. {"compose": "ass"}; empty = default chain
   "gates": {"plan": null, "preview": null, "final": null}  // set only via `nve approve`
 }
@@ -79,6 +80,31 @@ between two photos; elsewhere the closest cut effect is used and `lint` says so)
 source (never to jump cuts inside one clip); `tracks.video[i].transition` sets or cancels (`"none"`) one cut.
 Use few: at a change of scene, topic or product, not on every cut.
 
+## Effects (`nve effects`)
+
+Effects are code, listed with their params by `nve effects`. Put them on one range, or on every range via
+`style.effects`; `from` / `to` limit one to a window (seconds from the range start in the output):
+
+```jsonc
+"style": {"effects": [{"id": "grain", "strength": 0.25}, {"id": "vignette", "strength": 0.4}]},
+{"src": "a", "in": 12.0, "out": 14.0, "effects": [{"id": "light-leak", "side": "right"},
+                                                  {"id": "zoom", "start": 1.0, "end": 1.12, "point": [0.5, 0.4]}]}
+```
+
+- Look (cheap): `grain`, `vignette`, `tint` (a colour in a blend mode: softlight, screen, overlay, multiply…).
+- Per frame: `zoom`, `shake`, `rgb-split`, `impact-frames`, `light-leak`, `focus-lines`, `burst`, `sound-word`
+  (`text`, title font), `flash`. Points are `[x, y]` in 0–1 of the frame: look at a preview still to place them.
+- Time, on the range itself: `"hold": 1.2` freezes the frame at `in` (set `out` = `in`; no sound, no words);
+  `"smooth": true` makes a slow range (`speed` < 1) interpolated instead of stuttering. A ramp = consecutive ranges
+  of the same clip with falling speeds.
+- An effect may carry SFX cues: `"sfx": [{"cue": "impact", "concept": "boom", "at": 0}]` (`at` from its start).
+- **Anime impact** for one big moment: `nve effects preset anime-impact <p> --src a --hit <source s of the hit>
+  --point <x,y of the hit> [--word "BỐP!"] [--freeze 1.6]`. It prints `ranges` (ramp, freeze with flash, impact
+  frames, shake, focus lines, burst, the word and its sounds, release), `replaces` [from, to] in the source and
+  `next_in`. End the range before at `replaces[0]`, put the ranges in, start the next one at `next_in`. Adds ≈ 3 s.
+  Do not also add transition SFX around it. Slow-motion ranges take a while to render (motion interpolation).
+- Use effects sparingly: one look for the whole video, a moment effect on one or two moments.
+
 ## Colours
 
 `style.palette`: `ink` (outline / box, dark), `accent` (spoken word, keywords, hook marker), `text`, `spoken`
@@ -86,8 +112,16 @@ Use few: at a change of scene, topic or product, not on every cut.
 
 ## Assets
 
-- `lib:sfx/<name>`: `nve assets list sfx`. `lib:bgm/<name>`: `nve assets list bgm`.
-- Emoji: Noto codepoints (`1f604` = 😄). Missing ones are downloaded once into the workspace library; if a
+- SFX: write a **cue** and let nve pick the sound: `{"cue": "<role>", "concept": "<concept>", "at": …}`. `at` is
+  where the sound's hit lands. Roles: transition, text-in, emphasis, impact, ui, riser, reveal, comedy, ambience,
+  money, success, fail, camera; concepts (whoosh, pop, ding, boom, ka-ching, wrong-buzzer, sparkle…) and what
+  exists: `nve assets list sfx`. Optional `intensity` 1–3, `max_len` (longest file, s). The same cue twice in a
+  video gives two different sounds when the library has more. Name a file (`"asset": "lib:sfx/<name>"`, `at` =
+  file start) only when the user picked that exact sound. Block and transition sounds are cues already.
+- `lib:bgm/<name>`: `nve assets list bgm`.
+- Emoji: Noto codepoints (`1f604` = 😄). Pick from `nve assets list emoji` (codepoint, name, category, tags;
+  `--category smileys|people|animals-nature|food-drink|activities|travel-places|objects|symbols|flags`): those
+  render offline or from the library. Other codepoints are downloaded once into the workspace library; if a
   codepoint has no animated version, nve warns: pick another.
 - Images the user gives for cards: copy them into `projects/<p>/assets/` and reference `assets/<file>`.
 

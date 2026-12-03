@@ -1,0 +1,29 @@
+{
+  "_doc": "Name, category and tags of each bundled Noto emoji, from Noto's api.json (googlefonts.github.io/noto-emoji-animation/data/api.json). build/bundled_catalog.py reads it.",
+  "emoji": {
+    "1f33f": {"name": "herb", "category": "animals-nature", "tags": ["herb"]},
+    "1f34b": {"name": "lemon", "category": "food-drink", "tags": ["lemon"]},
+    "1f3af": {"name": "direct-hit", "category": "activities", "tags": ["direct-hit", "target"]},
+    "1f447": {"name": "point-down", "category": "smileys", "tags": ["point-down"]},
+    "1f493": {"name": "beating-heart", "category": "smileys", "tags": ["beating-heart"]},
+    "1f4aa": {"name": "muscle", "category": "smileys", "tags": ["muscle", "flex", "bicep", "strong"]},
+    "1f4ac": {"name": "speech-bubble", "category": "symbols", "tags": ["speech-bubble"]},
+    "1f525": {"name": "fire", "category": "smileys", "tags": ["fire", "burn", "lit"]},
+    "1f604": {"name": "grin", "category": "smileys", "tags": ["grin"]},
+    "1f60b": {"name": "yum", "category": "smileys", "tags": ["yum"]},
+    "1f60c": {"name": "relieved", "category": "smileys", "tags": ["relieved"]},
+    "1f61f": {"name": "worried", "category": "smileys", "tags": ["worried"]},
+    "1f62b": {"name": "distraught", "category": "smileys", "tags": ["distraught"]},
+    "1f631": {"name": "screaming", "category": "smileys", "tags": ["screaming"]},
+    "1f634": {"name": "sleep", "category": "smileys", "tags": ["sleep"]},
+    "1f929": {"name": "star-struck", "category": "smileys", "tags": ["star-struck"]},
+    "1f971": {"name": "yawn", "category": "smileys", "tags": ["yawn"]},
+    "1f972": {"name": "happy-cry", "category": "smileys", "tags": ["happy-cry"]},
+    "1f9cb": {"name": "bubble-tea", "category": "food-drink", "tags": ["bubble-tea", "milk-tea"]},
+    "1f9e0": {"name": "brain", "category": "smileys", "tags": ["brain"]},
+    "1fae8": {"name": "shaking-face", "category": "smileys", "tags": ["shaking-face"]},
+    "2615": {"name": "hot-beverage", "category": "food-drink", "tags": ["hot-beverage"]},
+    "26a1": {"name": "electricity", "category": "smileys", "tags": ["electricity", "zap", "lightning"]},
+    "2728": {"name": "sparkles", "category": "smileys", "tags": ["sparkles"]}
+  }
+}

@@ -38,6 +38,7 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
    on one range) and let the music carry the video. Say if a clip is noisy (`loudness_lufs` > −30).
 10. **Music**: offer 2–3 tracks from `nve assets list bgm` that fit the mood (or, if HeyGen is connected,
    `nve assets fetch-bgm --intent "<mood, no vocals>"`). Under speech: volume ≈ 0.1; music only: ≈ 0.8–1.0.
+   A YouTube/Facebook link "lấy nhạc nền": ask first, take its music or find similar ones (`references/resources.md`).
 11. **Cover**: always propose a cover (`storyboard.cover`: a strong frame time + a 2–6 word hook title,
    optional Noto emoji) and ask whether to also put it at the start of the video (`"prepend": true`, 1 s).
    The preview sheet shows it first.
@@ -57,7 +58,14 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 16. **Transitions** (`nve transitions`): add none unless the user asks for them. When every source is a photo
    (a slideshow), ask which transition (choices, with "you choose" first); no answer or "you choose" =
    `style.transition: "random"`. Talking-head jump cuts stay hard cuts; put a transition only where the scene or
-   topic changes (`tracks.video[i].transition`).
+   topic changes (`tracks.video[i].transition`). **Effects** (`nve effects`: grain, vignette, colour wash, light
+   leak, zoom, shake, flash, focus lines, burst, sound word; freeze and smooth slow motion): only when the user asks
+   or the video has one big moment (a hit, a goal, a reveal); for that moment `nve effects preset anime-impact`
+   prints the ranges to put in. How: `references/storyboard.md` "Effects".
+17. **The user's own resources** (clips, photos, sounds, music, stickers they send, music from a link): use them in
+   this video; never save one or reuse a saved one without asking. After the render is accepted, ask once which
+   to keep (one multi-select question); at S3, offer the saved items that fit (`nve assets list <type> --mine`)
+   before using them. How: `references/resources.md`.
 17. **Captions break at whole ideas, never mid-phrase**: before G1, read `analysis/words_out.json` and write
    `style.caption.phrases`: the spoken words in order, cut into complete ideas or short sentences (2–7 words;
    1–3 for `core:caption.pop-word`), never splitting a compound word ("tăng cân", "chia sẻ", "bán hàng") or
@@ -71,7 +79,7 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 | Stage | Do | Command |
 |---|---|---|
 | S0 Doctor | Once per session (cloud: every thread). Tell the user only what is missing and what it costs them. On cloud, if a `network` host is BLOCKED, give the user the allowlist steps (`nve connect network`, `references/cloud.md`). | `nve doctor` |
-| First run (local) | If `~/.nve/venv` is missing or `nve where` shows no workspace: run `bash <this skill's base directory>/bin/nve-setup` **from the folder Claude Code is open in**. It installs nve's Python packages and makes that folder the workspace (home folder → `~/nve-studio`). Tell the user in one line what is still missing (e.g. ffmpeg + the command), nothing else. | `nve-setup` |
+| First run (local) | If `~/.nve/venv` is missing or `nve where` shows no workspace: run `bash <this skill's base directory>/bin/nve-setup` **from the folder Claude Code is open in**. It installs nve's Python packages and makes that folder the workspace (home folder → `~/nve-studio`). Before it, tell the user in one line: first-time setup takes 1–5 minutes, and to click **Allow** when asked. After it, tell them in one line what is still missing (e.g. ffmpeg + the command), nothing else. | `nve-setup` |
 | Workspace | Found from the current folder, else the one remembered by the last `nve init`. To use another folder: `nve init <folder>`. | `nve where` |
 | Extra guides | When `<install>/pro/skills/` exists, read the first lines of each guide in it once per session and follow the one that covers a request (including `/nve <word>` requests not described here). When it does not exist, ignore this row. | see those guides |
 | Google Drive | Claude Code on the computer only (not on claude.ai, where `nve drive` does not exist). For `/nve setup-gg-drive`, a video the user says is on Drive, a Drive link, or a result wanted on Drive: follow `references/drive.md`. | `nve drive status` |
@@ -90,6 +98,7 @@ Read the template's `rules.md` (`nve template show <id>` gives `_path`) before p
 - `references/cut-strategies.md`: speech / visual / beat / hybrid and how to choose.
 - `references/style.md`: the style questions and the house style.
 - `references/taste.md`: the taste log: recording corrections, rules, metrics, cloud export/import.
+- `references/resources.md`: the user's own files and music from links: when to ask, saving, reusing.
 - `references/greenscreen.md`: when ingest reports a green screen: mirror (flip), key, background, person size.
 - `references/connections.md`: ElevenLabs, HeyGen, levels L0/L1/L2, keys on cloud.
 - `references/extending.md`: user templates/blocks/scripts, `extends`, never overriding core.
@@ -100,7 +109,7 @@ Read the template's `rules.md` (`nve template show <id>` gives `_path`) before p
 The user is not technical. Write short, plain sentences about their video, in their language: the final
 delivery too, however long the run was. Never mention commits,
 branches, repos, file paths, engine names, JSON fields or how nve works inside, unless they ask.
-After each stage, say in 1–3 lines what happened and what you need from the user. When an engine fell
+**Anything the user must click or type** (a permission prompt before a command, a password, a Save button): say it in one line *before* the step, with the button name in **bold** (e.g. "Khi Claude hỏi quyền chạy lệnh, bấm **Allow**"), and say how long a slow step takes (first setup, ffmpeg install: a few minutes) so they do not close the window. After each stage, say in 1–3 lines what happened and what you need from the user. When an engine fell
 back (the JSON `notes` say so), tell the user in one line what changed for them (e.g. "no animated
 emoji in this render because Chrome is unavailable"). When a command fails with "No engine could do …", the
 "For the user" part (and the `attempts` JSON on stderr) gives each engine's error code: say in one plain line

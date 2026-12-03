@@ -19,28 +19,28 @@ import zlib
 
 CUT_FX = {
     "zoom-punch": {"duration": 0.3, "label": {"vi": "Zoom giật", "en": "Zoom punch"},
-                   "sfx": [{"asset": "lib:sfx/impact-bass-2", "at": 0.0, "volume": 0.22, "max": 0.7}]},
+                   "sfx": [{"cue": "impact", "concept": "boom", "intensity": 3, "at": 0, "volume": 0.22, "max": 0.7}]},
     "flash": {"duration": 0.24, "label": {"vi": "Chớp trắng", "en": "White flash"},
-              "sfx": [{"asset": "lib:sfx/click-soft", "at": -0.02, "volume": 0.3}]},
+              "sfx": [{"cue": "camera", "concept": "camera-shutter", "max_len": 0.5, "at": 0.0, "volume": 0.35}]},
     "whip": {"duration": 0.26, "label": {"vi": "Lia nhanh (whip)", "en": "Whip pan"},
-             "sfx": [{"asset": "lib:sfx/whoosh", "at": -0.15, "volume": 0.35, "max": 0.6}]},
+             "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.01, "volume": 0.35, "max": 0.6}]},
     "glitch": {"duration": 0.24, "label": {"vi": "Nhiễu (glitch)", "en": "Glitch"},
-               "sfx": [{"asset": "lib:sfx/glitch-1", "at": -0.05, "volume": 0.3, "max": 0.5}]},
+               "sfx": [{"cue": "transition", "concept": "glitch", "intensity": 1, "at": -0.05, "volume": 0.3, "max": 0.5}]},
     "shake": {"duration": 0.36, "label": {"vi": "Rung", "en": "Shake"},
-              "sfx": [{"asset": "lib:sfx/impact-bass-1", "at": 0.0, "volume": 0.2, "max": 0.7}]},
+              "sfx": [{"cue": "impact", "concept": "boom", "intensity": 3, "at": 0.12, "volume": 0.2, "max": 0.7}]},
 }
 XFADE = {
     "crossfade": {"xfade": "fade", "duration": 0.5, "fallback": "flash", "label": {"vi": "Mờ chồng", "en": "Crossfade"}, "sfx": []},
     "slide-left": {"xfade": "slideleft", "duration": 0.4, "fallback": "whip", "label": {"vi": "Trượt ngang", "en": "Slide left"},
-                   "sfx": [{"asset": "lib:sfx/whoosh-short", "at": -0.2, "volume": 0.3}]},
+                   "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.3}]},
     "slide-up": {"xfade": "slideup", "duration": 0.4, "fallback": "whip", "label": {"vi": "Trượt lên", "en": "Slide up"},
-                 "sfx": [{"asset": "lib:sfx/whoosh-short", "at": -0.2, "volume": 0.3}]},
+                 "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.3}]},
     "zoom-in": {"xfade": "zoomin", "duration": 0.5, "fallback": "zoom-punch", "label": {"vi": "Zoom vào", "en": "Zoom in"},
-                "sfx": [{"asset": "lib:sfx/whoosh-short", "at": -0.25, "volume": 0.3}]},
+                "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.11, "volume": 0.3}]},
     "wipe": {"xfade": "wipeleft", "duration": 0.4, "fallback": "whip", "label": {"vi": "Gạt ngang", "en": "Wipe"},
-             "sfx": [{"asset": "lib:sfx/whoosh-short", "at": -0.2, "volume": 0.25}]},
+             "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.25}]},
     "circle": {"xfade": "circleopen", "duration": 0.5, "fallback": "flash", "label": {"vi": "Mở tròn", "en": "Circle open"},
-               "sfx": [{"asset": "lib:sfx/sparkle", "at": -0.1, "volume": 0.25}]},
+               "sfx": [{"cue": "reveal", "concept": "sparkle", "max_len": 1.0, "at": -0.09, "volume": 0.25}]},
 }
 ALL = {**CUT_FX, **XFADE}
 RANDOM_CUT = ["zoom-punch", "flash", "whip", "glitch"]

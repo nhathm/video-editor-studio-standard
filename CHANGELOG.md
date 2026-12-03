@@ -2,6 +2,34 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.9 — 2026-12-03
+- Install guides list what each computer needs (Git, Python, ffmpeg; Node.js recommended for animated emoji)
+  and say that claude.ai needs no extra allowed domains: libraries and the caption model come from GitHub.
+  Setup on Windows no longer stops at the Microsoft Store `python3` placeholder.
+- Install guides and nve say in advance, in bold, every button you must press (permission prompts, the Windows
+  installer questions, the Save skill card) and how long the slow steps take.
+- Fix: on some Linux computers (and claude.ai) the last frames of a cut could be dropped.
+- Caption fixes can cover several words: `"text_fixes": {"câu lạc bộ": "CLB"}` turns the three spoken words into
+  one caption word, for the clips' own speech and for voice-overs alike.
+- Effects (ADR 057), in every edition: film grain, vignette, a colour wash in a blend mode, light leak, slow zoom,
+  shake, flash, RGB split, focus lines, star burst and a comic sound word ("BỐP!"), for the whole video or one
+  moment. A clip can freeze on a frame (`hold`) and slow down smoothly (`smooth`, motion-interpolated).
+  `nve effects` lists them; `nve effects preset anime-impact` turns one hit into an anime moment (slow-motion ramp,
+  freeze, shake, burst, sound word, sounds) on any clip.
+- Your own files can be kept for later (ADR 056): after a video, nve asks which of the clips, photos, sounds and
+  music you sent to save in your library; next time it offers the saved ones that fit, and only uses them if you
+  say so. `nve assets add`, `nve assets list <type> --mine`.
+- Music from a YouTube/Facebook/TikTok link, in every edition: take the video's own music as background, or find
+  similar tracks in the free library (safe for copyright). nve says once that such music usually has an owner.
+- Sound effects are chosen by what they do, not by file name (ADR 055): blocks and transitions ask for "a pop",
+  "a whoosh", "a boom", and nve picks one from the libraries, a different one each time the same kind repeats in a
+  video, always the same for the same project. The hit of each sound lands on the moment (the zoom-punch boom used
+  to stop before its drop). Banning a sound now swaps in another of its kind; `--ban-sfx pop` bans every pop.
+- `nve assets list emoji` lists the animated emoji ready to use, with name, category and tags
+  (`--category food-drink`, …), so the assistant can pick emoji by meaning instead of guessing codepoints.
+- Music: the bundled tracks now carry bpm, energy and length like the library ones; two library tracks that were
+  too quiet or too loud ("Scissors", "Second Coming - no percussion") are re-levelled to the same loudness as the rest.
+
 ## 1.0.8 — 2026-12-01
 - Asset libraries (ADR 054): sound effects, music, fonts and emoji are now described by catalogs (`nve.assets/1`)
   with source and licence for every file. nve can read extra libraries from GitHub, fetched only when first used,

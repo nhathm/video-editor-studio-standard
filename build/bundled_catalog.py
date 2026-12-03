@@ -4,7 +4,7 @@
     python3 build/bundled_catalog.py          # rewrite packs/catalog.json
     python3 build/bundled_catalog.py --check  # exit 1 when it is out of date (the tests run this)
 
-Sources: packs/bgm/bgm.json, packs/fonts/fonts.json, packs/emoji-noto/*.json and packs/LICENSES.json. Run it after
+Sources: packs/bgm/bgm.json, packs/fonts/fonts.json, packs/emoji-noto/*.json (names in emoji-noto/emoji.json) and packs/LICENSES.json. Run it after
 `nve fonts sync` or any change to a bundled pack. The resource repos write their own catalogs with their tools/.
 """
 from __future__ import annotations
@@ -34,6 +34,7 @@ def build() -> dict:
         assets[f"bgm/{key}"] = {
             "type": "bgm", "pack": "bgm", "files": {"main": _file(f)}, "title": t["title"],
             "mood": t["mood"], "tempo": t.get("tempo"), "tags": ["kevin-macleod"],
+            **{k: t[k] for k in ("bpm", "energy", "duration", "loudness", "loopable", "vocals") if k in t},
             "source": {"url": "https://incompetech.com", "author": "Kevin MacLeod", "title": t["title"]},
             "license": CC_BY, "attribution": bgm["credit_template"].format(title=t["title"])}
     fonts = json.loads((PACKS / "fonts" / "fonts.json").read_text(encoding="utf-8"))
@@ -54,11 +55,15 @@ def build() -> dict:
             "role": fam["role"], "tags": [fam["role"]],
             "source": {"url": f"https://github.com/google/fonts/tree/main/ofl/{fam['dir']}", "author": "Google Fonts"},
             "license": OFL, "attribution": None}
+    index = json.loads((PACKS / "emoji-noto" / "emoji.json").read_text(encoding="utf-8"))["emoji"]
     for p in sorted((PACKS / "emoji-noto").glob("*.json")):
+        if p.name == "emoji.json":
+            continue
         cp = p.stem.lower()
+        meta = index.get(cp) or sys.exit(f"packs/emoji-noto/emoji.json has no entry for {cp}")
         assets[f"emoji/{cp}"] = {
             "type": "emoji", "pack": "emoji-noto", "files": {"main": _file(p)}, "codepoint": cp, "format": "lottie",
-            "tags": ["noto"],
+            "name": meta["name"], "category": meta["category"], "tags": ["noto", *meta["tags"]],
             "source": {"url": f"https://fonts.gstatic.com/s/e/notoemoji/latest/{cp}/lottie.json", "author": "Google"},
             "license": CC_BY, "attribution": "Emoji: Google Noto (CC BY 4.0)"}
     packs: dict[str, dict] = {}

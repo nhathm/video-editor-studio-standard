@@ -53,22 +53,27 @@ def test_faster_whisper_uses_git_mirror_when_hugging_face_is_blocked(monkeypatch
     assert "blocked" in blocked({"huggingface.co": False, "github.com": True})
 
 
-def test_core_sfx_names_resolve_in_the_cc0_library():
-    """Every SFX the core blocks and transitions name is an id or alias of the free CC0 library (the Pixabay npm
-    source is gone, ADR 054 section 7). Needs the pinned catalog: fetched from GitHub, skipped offline."""
-    import re
+def test_core_sfx_cues_have_sounds_in_the_cc0_library():
+    """Every SFX cue of the core blocks and transitions (ADR 055) finds a sound of its concept in the free library,
+    with its hit inside the played part; no core default names a file any more. Needs the pinned catalog: fetched
+    from GitHub, skipped offline."""
+    import json
 
     import pytest
 
-    from nve import assetlib, resources
+    from nve import assetlib, resources, transitions
     from nve.paths import INSTALL_ROOT
     assert "sfx-pixabay" not in resources.catalog()
     assert not list((INSTALL_ROOT / "packs").glob("sfx/*.mp3")), "Pixabay files must not be in git"
     if resources.assets_catalog("assets-free") is None:
         pytest.skip("free asset catalog not reachable")
     assetlib.reset()
-    used = set()
-    for f in list((INSTALL_ROOT / "blocks").rglob("*.json")) + [INSTALL_ROOT / "core/nve/transitions.py"]:
-        used |= set(re.findall(r"lib:sfx/([\w-]+)", f.read_text(encoding="utf-8")))
-    missing = {n for n in used if not assetlib.lookup(f"sfx/{n}")}
-    assert used and not missing, missing
+    cues = [d for t in transitions.ALL.values() for d in t["sfx"]]
+    for f in (INSTALL_ROOT / "blocks").rglob("block.json"):
+        cues += json.loads(f.read_text(encoding="utf-8")).get("default_sfx", [])
+    assert cues and all("cue" in d and "asset" not in d for d in cues)
+    for d in cues:
+        pool = assetlib.sfx_candidates(d)
+        assert pool and all(a.get("concept") == d.get("concept") for a in pool), d
+        if d.get("max"):
+            assert all(a["attack_ms"] / 1000 < d["max"] for a in pool), d

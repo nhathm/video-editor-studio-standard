@@ -9,15 +9,18 @@ Settings → Capabilities → Skills.
 
 ## Network allowlist (once per account)
 
-The sandbox may only reach allowed domains. nve needs:
+The sandbox may only reach allowed domains. Package hosts (github.com, PyPI, npm) are reachable without
+adding them, and that is all nve strictly needs: the asset library (SFX, BGM, emoji) and the whisper-small
+model come from the git mirror `nhathm/nve-resources`. Optional domains:
 
 | Domain | For |
 |---|---|
 | `api.elevenlabs.io` | Scribe transcripts (with an ElevenLabs key) |
-| `huggingface.co`, `*.huggingface.co`, `*.hf.co` | whisper model files (transcripts without a key) |
+| `huggingface.co`, `*.huggingface.co`, `*.hf.co` | whisper model from Hugging Face (the git mirror covers it when blocked) |
 
-Sound effects are downloaded from `registry.npmjs.org` the first time a render needs one. It is a package host,
-reachable without adding it. `nve doctor` on cloud checks these and marks a blocked host `BLOCKED`. Then tell the user (in their language):
+`nve doctor` on cloud checks these and marks a blocked host `BLOCKED`. Send the user to the allowlist only
+when it matters: they have an ElevenLabs key and `api.elevenlabs.io` is blocked, or doctor reports
+`captions: []` (github.com blocked too). Then tell the user (in their language):
 
 1. Open **claude.ai in a web browser or the desktop app**. The iOS app's Settings → Capabilities has no
    "Additional allowed domains" field.

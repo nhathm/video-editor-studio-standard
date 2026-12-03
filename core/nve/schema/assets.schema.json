@@ -8,7 +8,8 @@
   "properties": {
     "schema": {"const": "nve.assets/1"},
     "source": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-    "tier": {"enum": ["free", "pro"]},
+    "tier": {"enum": ["free", "pro", "personal"],
+             "description": "personal: the user's own library in the workspace (ADR 056), never a resource repo"},
     "version": {"type": "integer", "minimum": 1},
     "generated": {"type": "string"},
     "licenses_allowed": {"type": "array", "items": {"$ref": "#/$defs/license_id"}},
@@ -22,12 +23,16 @@
     },
     "assets": {
       "type": "object",
-      "propertyNames": {"pattern": "^(sfx|bgm|font|emoji)/[A-Za-z0-9][A-Za-z0-9._-]*$"},
+      "propertyNames": {"pattern": "^(sfx|bgm|font|emoji|broll|img)/[A-Za-z0-9][A-Za-z0-9._-]*$"},
       "additionalProperties": {"$ref": "#/$defs/asset"}
     }
   },
+  "allOf": [
+    {"if": {"required": ["tier"], "properties": {"tier": {"const": "personal"}}}, "else": {"properties": {"assets": {"additionalProperties": {"properties": {"license": {"properties": {"id": {"not": {"enum": ["personal", "unknown"]}}}}}}}, "licenses_allowed": {"items": {"not": {"enum": ["personal", "unknown"]}}}}}}
+  ],
   "$defs": {
-    "license_id": {"enum": ["CC0-1.0", "CC-BY-4.0", "CC-BY-3.0", "OFL-1.1", "Apache-2.0", "MIT"]},
+    "license_id": {"enum": ["CC0-1.0", "CC-BY-4.0", "CC-BY-3.0", "OFL-1.1", "Apache-2.0", "MIT", "personal", "unknown"],
+                   "description": "personal (the user's own or licensed to them) and unknown (e.g. from a link) only in a personal catalog"},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "relpath": {"type": "string", "pattern": "^(?!/)(?!.*\\.\\./)[^\\\\]+$"},
     "loudness": {
@@ -38,7 +43,7 @@
       "type": "object",
       "required": ["type", "pack", "files", "license", "source", "attribution"],
       "properties": {
-        "type": {"enum": ["sfx", "bgm", "font", "emoji"]},
+        "type": {"enum": ["sfx", "bgm", "font", "emoji", "broll", "img"]},
         "pack": {"$ref": "#/$defs/relpath", "description": "the pack folder that holds the files, e.g. sfx/v1"},
         "files": {
           "type": "object",
@@ -75,6 +80,8 @@
                                                       "reveal", "comedy", "ambience", "money", "success", "fail",
                                                       "camera"]}},
         "intensity": {"enum": [1, 2, 3]},
+        "concept": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$",
+                    "description": "sfx: concept id of nve's SFX library (docs/sfx-library), e.g. whoosh, pop, boom"},
 
         "bpm": {"type": ["number", "null"]},
         "tempo": {"enum": ["slow", "medium", "medium-fast", "fast"]},
@@ -89,13 +96,21 @@
 
         "codepoint": {"type": "string", "pattern": "^[0-9a-f]{4,6}(_[0-9a-f]{4,6})*$"},
         "format": {"enum": ["lottie"]},
-        "name": {"type": "string"}
+        "name": {"type": "string"},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1},
+        "fps": {"type": "number", "minimum": 0},
+        "has_audio": {"type": "boolean"},
+        "category": {"enum": ["smileys", "people", "animals-nature", "food-drink", "activities", "travel-places",
+                              "objects", "symbols", "flags"],
+                     "description": "emoji: Noto's category (api.json), so a planner can list emoji by kind"}
       },
       "allOf": [
         {"if": {"properties": {"type": {"const": "font"}}},
          "then": {"required": ["family", "vietnamese"], "properties": {"vietnamese": {"const": true}}},
          "else": {"properties": {"files": {"required": ["main"]}}}},
-        {"if": {"properties": {"type": {"const": "emoji"}}}, "then": {"required": ["codepoint"]}},
+        {"if": {"properties": {"type": {"const": "emoji"}}},
+         "then": {"anyOf": [{"required": ["codepoint"]}, {"required": ["name"]}]}},
         {"if": {"properties": {"license": {"properties": {"id": {"enum": ["CC-BY-4.0", "CC-BY-3.0"]}}}}},
          "then": {"properties": {"attribution": {"type": "string", "minLength": 1}}}}
       ]

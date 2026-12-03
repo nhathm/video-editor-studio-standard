@@ -9,7 +9,7 @@ import os
 import shutil
 from pathlib import Path
 
-from nve import assetlib, encode
+from nve import assetlib, audiomix, encode
 from nve.engines import Ctx, Engine, EngineError
 from nve.env import HYPERFRAMES_VERSION
 from nve.compose_plan import plain, rich
@@ -270,15 +270,17 @@ def write_project(plan: dict, motion: Path) -> None:
         dst = A / "sfx" / src.name
         if not dst.exists():
             shutil.copy2(src, dst)
-        d = min(END - x["at"], x.get("max") or 99, duration(dst))
-        if d <= 0.05:
+        d = min(x.get("dur") or duration(dst), END - x["at"])
+        if d <= 0:
             continue
         audio.append(f'      <audio id="{x["id"]}" class="clip" src="assets/sfx/{dst.name}" data-start="{x["at"]:.3f}" '
                      f'data-duration="{d:.3f}" data-volume="{x["volume"]}" data-track-index="{10 + k}"></audio>')
     bgm = ""
     if plan["bgm"]:
+        duck = audiomix.duck_filter(plan["bgm"])
         run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-i", plan["bgm"]["path"], "-t", f"{END:.3f}", "-af",
-             f"afade=t=in:d=0.4,afade=t=out:st={max(0, END - 1.5):.3f}:d=1.5", "-c:a", "aac", "-b:a", "192k", str(A / "bgm.m4a")])
+             f"afade=t=in:d=0.4,afade=t=out:st={max(0, END - 1.5):.3f}:d=1.5" + (f",{duck}" if duck else ""),
+             "-c:a", "aac", "-b:a", "192k", str(A / "bgm.m4a")])
         bgm = (f'      <audio id="bgm" class="clip" src="assets/bgm.m4a" data-start="0" data-duration="{END}" '
                f'data-volume="{plan["bgm"]["volume"]}" data-track-index="9"></audio>\n')
     # base layer: the cut video, or (green screen) background + keyed person + voice track

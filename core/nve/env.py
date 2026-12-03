@@ -146,8 +146,8 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         "libass": None,
         "whisper": shutil.which("whisper-cli") or shutil.which("whisper-cpp"),
     }
-    from nve import pro
-    tools["yt-dlp"] = pro.load("download").ytdlp_version() if pro.available() else None
+    from nve import download
+    tools["yt-dlp"] = download.ytdlp_version()
     if tools["ffmpeg"]:
         r = run(["ffmpeg", "-hide_banner", "-filters"], check=False)
         tools["libass"] = " subtitles " in (r.stdout or "")
@@ -205,7 +205,6 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
 
 
 def format_report(d: dict) -> str:
-    from nve import pro
     ok = lambda b: "ok " if b else ("?  " if b is None else "-- ")  # noqa: E731
     t, k = d["tools"], d["keys"]
     lines = [
@@ -217,8 +216,7 @@ def format_report(d: dict) -> str:
            " -> macOS: brew install ffmpeg-full (nve finds it) | Ubuntu: apt ffmpeg | Windows: Gyan.FFmpeg full"),
         f"  {ok(d['node'])} node >=22 {d['node']['version'] if d['node'] else 'missing -> HyperFrames unavailable, using ffmpeg/ASS'}",
         f"  {ok(d['opencv'])} opencv (skin retouch; without it the look uses an ffmpeg approximation)",
-        *([f"  {ok(t.get('yt-dlp'))} yt-dlp {t.get('yt-dlp') or 'missing -> reference links cannot be downloaded (send the file instead)'}"]
-          if d["tools"].get("yt-dlp") is not None or pro.available() else []),
+        f"  {ok(t.get('yt-dlp'))} yt-dlp {t.get('yt-dlp') or 'missing -> links cannot be downloaded (nve update-ytdlp, or send the file)'}",
         f"  {ok(k['elevenlabs'])} ElevenLabs key {'set' if k['elevenlabs'] else 'not set -> whisper transcripts (run: nve connect elevenlabs)'}",
         f"  {ok(k['heygen'])} HeyGen login {'' if k['heygen'] is not None else '(not checked; nve doctor --deep)'}",
     ]

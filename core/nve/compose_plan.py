@@ -280,15 +280,22 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         plan["captions"] = {"block": blk["id"], "variant": variant, "top": int(H * p["top"]),
                             "size": int(W * p["size"]), "groups": groups}
 
+    from nve import assetlib, audiomix
     sfx_n = 0
-    banned = set(st.get("ban_sfx") or [])  # the user's taste: never these sounds
+    banned = set(st.get("ban_sfx") or [])  # the user's taste: never these sounds (asset, alias, file, concept, "*")
+    cue_uses: dict[str, int] = {}
+    seed = str(sb.get("project") or project_dir.name)
 
-    def add_sfx(ref: str, at: float, vol: float, mx: float | None = None) -> None:
+    def add_sfx(ref: str, at: float, vol: float, mx: float | None = None, kind: str = "sfx") -> None:
         nonlocal sfx_n
-        if at >= duration:
+        if at >= duration or "*" in banned:
             return
         if ref.rsplit("/", 1)[-1].rsplit(".", 1)[0] in banned:
             return
+        if ref.startswith("lib:sfx/"):
+            hit = assetlib.lookup(ref[4:])
+            if hit and assetlib.is_banned({"id": hit[1], **hit[2]}, banned):
+                return
         try:
             path = assets.resolve(ref, project_dir, ws)
         except NveError as e:
@@ -296,8 +303,26 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
             return
         if path.stem in banned:   # an old name can be an alias of the file the user banned (or the reverse)
             return
-        plan["sfx"].append({"id": f"sfx{sfx_n}", "path": str(path), "at": round(max(0.0, at), 3), "volume": vol, "max": mx})
+        start = round(max(0.0, at), 3)
+        plan["sfx"].append({"id": f"sfx{sfx_n}", "path": str(path), "at": start, "volume": vol, "max": mx, "kind": kind,
+                            "dur": audiomix.length(path, start, duration, mx)})
         sfx_n += 1
+
+    def add_entry(d: dict, t0: float, vol: float) -> None:
+        """One sound of a block, transition or storyboard: a file (`asset`, `at` = file start) or a cue (ADR 055:
+        `cue` role + concept/intensity/max_len, `at` = where its hit lands)."""
+        if "cue" not in d:
+            add_sfx(d["asset"], t0 + d.get("at", 0), d.get("volume", vol), d.get("max"))
+            return
+        if "*" in banned:
+            return
+        key = assetlib.cue_key(d)
+        a = assetlib.pick_sfx(d, seed, cue_uses.get(key, 0), banned)
+        cue_uses[key] = cue_uses.get(key, 0) + 1
+        if not a:
+            plan["warnings"].append(f"no sound effect for cue {key.rstrip('/')} (no library, or all banned)")
+            return
+        add_sfx(f"lib:{a['id']}", t0 + d.get("at", 0) - a.get("attack_ms", 0) / 1000, d.get("volume", vol), d.get("max"))
 
     for i, ov in enumerate(sorted(sb["tracks"].get("overlay", []), key=lambda x: x["start"])):
         blk = _block(ov["block"], ws)
@@ -347,11 +372,11 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         for d in blk.get("default_sfx", []):
             if d.get("if") == "emoji" and not item.get("emoji"):
                 continue
-            add_sfx(d["asset"], s + d.get("at", 0), d.get("volume", 0.4), d.get("max"))
-        for x in ov.get("sfx", []):  # extra per-overlay sfx: {"asset", "at" (relative), "volume"} or [name, at, vol]
+            add_entry(d, s, 0.4)
+        for x in ov.get("sfx", []):  # extra per-overlay sfx: {"asset"|"cue", "at" (relative), "volume"} or [name, at, vol]
             if isinstance(x, list):
                 x = {"asset": f"lib:sfx/{x[0]}", "at": x[1], "volume": x[2] if len(x) > 2 else 0.4}
-            add_sfx(x["asset"], s + x.get("at", 0), x.get("volume", 0.4), x.get("max"))
+            add_entry(x, s, 0.4)
 
     # walls that follow each other (gap < 0.15 s) are joined with a hard cut: no fade, no flash of the video between
     walls = sorted(plan["walls"], key=lambda w: w["start"])
@@ -370,7 +395,11 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
         if t["family"] == "cut":
             plan["transitions"].append({"at": t["at"], "type": t["type"], "duration": t["duration"]})
         for d in t["sfx"]:
-            add_sfx(d["asset"], t["at"] + d.get("at", 0), d.get("volume", 0.3), d.get("max"))
+            add_entry(d, t["at"], 0.3)
+    from nve import effects
+    for d, t0 in effects.sounds(sb, segs):     # sounds carried by range effects (ADR 057)
+        if t0 < duration:
+            add_entry(d, t0, 0.3)
 
     for a in sb["tracks"].get("audio", []):
         if a["kind"] == "bgm":
@@ -379,9 +408,10 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
             except NveError as e:
                 plan["warnings"].append(f"bgm skipped: {e}")
         elif a["kind"] == "sfx":
-            add_sfx(a["asset"], a.get("at", 0), a.get("volume", 0.4), a.get("max"))
+            add_entry(a, 0.0, 0.4)
         elif a["kind"] == "voice":   # a voice-over clip: mixed like a sound effect, at full level
-            add_sfx(a["asset"], a.get("at", 0), a.get("volume", 1.0), a.get("max"))
+            add_sfx(a["asset"], a.get("at", 0), a.get("volume", 1.0), a.get("max"), kind="voice")
+    audiomix.balance(plan)      # music-led video: louder sound effects, music ducks under them
     plan["credits"] = credits(plan)
     for w in plan["warnings"]:
         log(f"warning: {w}")

@@ -91,8 +91,8 @@ def cmd_transcript(a):
 
 
 def cmd_update_ytdlp(a):
-    from nve import pro
-    out(pro.load("download", "Updating yt-dlp").update())
+    from nve import download
+    out(download.update())
 
 
 def cmd_ref(a):
@@ -219,6 +219,25 @@ def cmd_transitions(a):
     out(catalog())
 
 
+def cmd_effects(a):
+    from nve import effects
+    if a.action == "list":
+        out({"effects": effects.catalog(), "presets": [{"id": k, **v} for k, v in effects.PRESETS.items()]})
+        return
+    if a.preset != "anime-impact":
+        raise NveError(f"Unknown preset '{a.preset}'. Presets: {', '.join(effects.PRESETS)}")
+    if a.src is None or a.hit is None:
+        raise NveError("anime-impact needs --src <source id> and --hit <source seconds of the hit>")
+    fps = 30
+    if a.project:
+        sb = _prj(_ctx(), a.project).load_storyboard()
+        fps = sb["output"]["fps"]
+        if a.src not in {s["id"] for s in sb["sources"]}:
+            raise NveError(f"No source '{a.src}' in the storyboard")
+    point = [float(v) for v in a.point.split(",")] if a.point else [0.5, 0.5]
+    out(effects.anime_impact(a.src, a.hit, fps, point, a.word, a.lead, a.freeze, a.release))
+
+
 def cmd_palette(a):
     import tempfile
     from nve import palette
@@ -255,11 +274,41 @@ def cmd_palette(a):
 
 
 def cmd_assets(a):
-    from nve.assets import fetch_bgm, list_assets
+    from nve.assets import emoji_catalog, fetch_bgm, list_assets
+    split = lambda v: [x.strip() for x in (v or "").split(",") if x.strip()] or None   # noqa: E731
     if a.action == "fetch-bgm":
         if not a.intent:
             raise NveError("--intent is required, e.g. --intent \"upbeat, playful, no vocals\"")
         out(fetch_bgm(_ctx(), a.intent, a.name))
+        return
+    if a.action in ("add", "remove", "from-link", "similar-bgm"):
+        from nve import personal
+        from nve.paths import require_workspace
+        ws = require_workspace()
+        if a.action == "add":
+            if not (a.type and a.file):
+                raise NveError("usage: nve assets add <type> <file> [--name …]")
+            out(personal.add(ws, Path(a.file), a.type, a.name, roles=split(a.roles), concept=a.concept,
+                             mood=split(a.mood), tags=split(a.tags), title=a.title, source_url=a.source_url,
+                             license=a.license or "personal", attribution=a.attribution, replace=a.replace))
+        elif a.action == "remove":
+            out(personal.remove(ws, f"{a.type}/{a.file}" if a.type and a.file else (a.file or "")))
+        elif a.action == "from-link":
+            from nve import linkmusic
+            out(linkmusic.from_link(ws, a.type or "", a.name, a.project))
+        else:
+            from nve import linkmusic
+            out(linkmusic.similar(ws, a.type or "", a.project))
+        return
+    if a.mine:
+        from nve import personal
+        from nve.paths import require_workspace
+        out(personal.listing(require_workspace(), a.type or "bgm"))
+        return
+    if a.category and a.type not in ("emoji", "lottie"):
+        raise NveError("--category is for `nve assets list emoji`")
+    if a.type in ("emoji", "lottie"):
+        out(emoji_catalog(find_workspace(), a.category))
         return
     out(list_assets(a.type or "sfx", find_workspace(), detail=True))
 
@@ -378,9 +427,9 @@ def cmd_voice(a):
             raise NveError("Usage: nve voice say [--project P] --voice <name> --text \"...\" (or --text-file)")
         if a.project:
             ctx = _ctx()
-            out(voice.say(ws, a.voice, text, _prj(ctx, a.project), ctx, a.id, language=a.language))
+            out(voice.say(ws, a.voice, text, _prj(ctx, a.project), ctx, a.id, language=a.language, bright=a.bright))
         else:
-            out(voice.say(ws, a.voice, text, out=a.out))
+            out(voice.say(ws, a.voice, text, out=a.out, bright=a.bright))
 
 
 def _voice_parser(sp) -> None:
@@ -394,6 +443,8 @@ def _voice_parser(sp) -> None:
     p.add_argument("--project", help="say: put the speech into this project (voice/<id>.wav + transcript)")
     p.add_argument("--id", help="say: id of the voice-over (default vo1, vo2, ...)")
     p.add_argument("--language", default="vi"); p.add_argument("--out", help="say without a project: output wav")
+    p.add_argument("--bright", action="store_true",
+                   help="say: livelier take (pitch +1.5 semitones keeping formants, tempo x1.06, presence EQ)")
     p.set_defaults(fn=cmd_voice)
 
 
@@ -469,12 +520,29 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_template)
     p = sp.add_parser("block", help="list blocks"); p.set_defaults(fn=cmd_block)
     p = sp.add_parser("transitions", help="list transitions between cuts"); p.set_defaults(fn=cmd_transitions)
+    p = sp.add_parser("effects", help="list effects (grain, shake, burst…), or print a preset's storyboard ranges")
+    p.add_argument("action", nargs="?", default="list", choices=["list", "preset"])
+    p.add_argument("preset", nargs="?"); p.add_argument("project", nargs="?")
+    p.add_argument("--src"); p.add_argument("--hit", type=float, help="source seconds of the hit")
+    p.add_argument("--point", help="x,y of the hit in 0-1 of the frame"); p.add_argument("--word", default="BỐP!")
+    p.add_argument("--lead", type=float, default=0.34); p.add_argument("--freeze", type=float, default=1.6)
+    p.add_argument("--release", type=float, default=0.16); p.set_defaults(fn=cmd_effects)
     p = sp.add_parser("palette", help="text colours: from a reference picture, one named colour, or automatic from the footage")
     p.add_argument("project", nargs="?"); p.add_argument("--image", help="reference picture the user sent")
     p.add_argument("--accent", help="the colour the user named, as #RRGGBB"); p.set_defaults(fn=cmd_palette)
     p = sp.add_parser("assets", help="list assets, or fetch a HeyGen catalog track into the library")
-    p.add_argument("action", choices=["list", "fetch-bgm"]); p.add_argument("type", nargs="?", choices=["sfx", "bgm", "img", "lottie"])
-    p.add_argument("--intent", help="fetch-bgm: mood in words"); p.add_argument("--name", help="fetch-bgm: library name")
+    p.add_argument("action", choices=["list", "add", "remove", "from-link", "similar-bgm", "fetch-bgm"])
+    p.add_argument("type", nargs="?", help="sfx, bgm, emoji, broll, img (lottie = emoji); from-link/similar-bgm: the URL")
+    p.add_argument("file", nargs="?", help="add: the file to save; remove: its name")
+    p.add_argument("--mine", action="store_true", help="list: the user's personal library (offer before using)")
+    p.add_argument("--roles"); p.add_argument("--concept"); p.add_argument("--mood"); p.add_argument("--tags")
+    p.add_argument("--title"); p.add_argument("--source-url"); p.add_argument("--attribution")
+    p.add_argument("--license", help="personal (default), unknown, CC0-1.0, CC-BY-4.0, …")
+    p.add_argument("--replace", action="store_true", help="add: overwrite a saved item of the same name")
+    p.add_argument("--project", help="from-link/similar-bgm: project to put the music in")
+    p.add_argument("--category", help="list emoji: smileys, people, animals-nature, food-drink, activities, "
+                                       "travel-places, objects, symbols, flags")
+    p.add_argument("--intent", help="fetch-bgm: mood in words"); p.add_argument("--name", help="add/from-link/fetch-bgm: name in the library")
     p.set_defaults(fn=cmd_assets)
     p = sp.add_parser("engines", help="show engine chains and availability"); p.set_defaults(fn=cmd_engines)
     p = sp.add_parser("fonts", help="download the Vietnamese font pack"); p.add_argument("action", choices=["sync"])

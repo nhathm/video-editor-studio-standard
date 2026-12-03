@@ -148,6 +148,42 @@
               "mute": {
                 "type": "boolean"
               },
+              "hold": {
+                "description": "freeze the frame at `in` for this many seconds (out = in), ADR 057",
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10
+              },
+              "smooth": {
+                "description": "motion-interpolated slow motion for speed < 1, ADR 057",
+                "type": "boolean"
+              },
+              "effects": {
+                "description": "effects on this range (`nve effects`): {\"id\", params, \"from\", \"to\" (s from the range start), \"sfx\"}",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "to": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "sfx": {
+                      "type": "array"
+                    }
+                  }
+                }
+              },
               "transition": {
                 "description": "transition INTO this range: a name from `nve transitions`, {\"type\", \"duration\"}, or \"none\"",
                 "oneOf": [
@@ -213,8 +249,11 @@
           "items": {
             "type": "object",
             "required": [
-              "kind",
-              "asset"
+              "kind"
+            ],
+            "anyOf": [
+              {"required": ["asset"]},
+              {"required": ["cue"], "properties": {"kind": {"const": "sfx"}}}
             ],
             "properties": {
               "kind": {
@@ -224,6 +263,14 @@
                   "voice"
                 ]
               },
+              "cue": {
+                "enum": ["transition", "text-in", "emphasis", "impact", "ui", "riser", "reveal", "comedy", "ambience",
+                         "money", "success", "fail", "camera"],
+                "description": "sfx only, instead of asset: the role of the sound; nve picks the file (ADR 055)"
+              },
+              "concept": {"type": "string", "description": "cue: SFX concept, e.g. whoosh, pop, boom, ding"},
+              "intensity": {"enum": [1, 2, 3]},
+              "max_len": {"type": "number", "minimum": 0},
               "asset": {
                 "type": "string"
               },

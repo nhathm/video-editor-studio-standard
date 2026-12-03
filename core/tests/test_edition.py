@@ -124,6 +124,8 @@ def test_export_drops_what_only_pro_includes():
         pytest.skip("no Pro edition files here")
     pro_files = sorted(f"editions/{n}.json" for n, e in eds.items() if e["tier"] == "pro")
     for pub in exp.EDITIONS:
+        if exp.tier_of(pub) == "pro":
+            continue   # Premium ships the Pro tree: export_tree drops nothing for it (ADR 058)
         drop = exp.edition_drop(pub, INSTALL_ROOT)
         assert "pro" in drop
         assert sorted(d for d in drop if d.startswith("editions/")) == pro_files

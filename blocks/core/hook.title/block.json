@@ -36,13 +36,11 @@
   "min_duration": 1.2,
   "default_sfx": [
     {
-      "asset": "lib:sfx/whoosh-short",
-      "at": -0.05,
+      "cue": "transition", "concept": "whoosh", "intensity": 2, "at": 0.09,
       "volume": 0.3
     },
     {
-      "asset": "lib:sfx/pop",
-      "at": 0.35,
+      "cue": "text-in", "concept": "pop", "max_len": 0.3, "at": 0.36,
       "volume": 0.3
     }
   ]

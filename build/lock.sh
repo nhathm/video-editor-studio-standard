@@ -11,4 +11,4 @@ lock() {
 }
 lock core/requirements.in core/requirements.txt
 lock core/requirements-whisper.in core/requirements-whisper.txt
-[ -f pro/python/requirements-ref.in ] && lock pro/python/requirements-ref.in pro/python/requirements-ref.txt
+lock core/requirements-link.in core/requirements-link.txt

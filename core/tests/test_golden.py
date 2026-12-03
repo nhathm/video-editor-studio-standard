@@ -61,13 +61,8 @@ def _ctx(ws, prj):
 
 
 def _no_sfx(sb):
-    """Ban every SFX name the core blocks and transitions use, so the golden render has no sound effects."""
-    import re
-    from nve.paths import INSTALL_ROOT
-    used = set()
-    for f in list((INSTALL_ROOT / "blocks").rglob("*.json")) + [INSTALL_ROOT / "core/nve/transitions.py"]:
-        used |= set(re.findall(r"lib:sfx/([\w-]+)", f.read_text(encoding="utf-8")))
-    sb.setdefault("style", {})["ban_sfx"] = sorted(used)
+    """No sound effects in the golden render (ADR 055: "*" bans every SFX, cue or file)."""
+    sb.setdefault("style", {})["ban_sfx"] = ["*"]
 
 
 def _save_and_render(prj, ctx, sb):

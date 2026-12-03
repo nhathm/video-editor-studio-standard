@@ -1,5 +1,6 @@
 """Asset catalogs in the nve.assets/1 format (ADR 054): bundled catalog, remote sources, fetch, shadowing, credits."""
 import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -49,6 +50,30 @@ def test_bundled_packs_resolve_through_the_catalog(asset_repo):
     assert {"carefree", "inspired"} <= set(assets.list_assets("bgm", None))
     t = next(x for x in assets.bgm_catalog(None) if x["ref"] == "lib:bgm/carefree")
     assert t["credit_required"] and "vui tươi" in t["mood"]
+    for t in assets.bgm_catalog(None):   # every bundled track carries what the planner picks music by
+        assert t["bpm"] and t["energy"] in (1, 2, 3) and t["duration"] > 30, t["ref"]
+
+
+def test_emoji_list_has_name_and_category_and_filters(asset_repo):
+    asset_repo({"assets-free": {"assets": {"emoji/1f354": {
+        "file": "emoji/v1/1f354.json", "data": b"{}", "codepoint": "1f354", "format": "lottie",
+        "name": "hamburger", "category": "food-drink", "tags": ["noto", "hamburger"]}}}})
+    everything = assets.emoji_catalog(None)
+    assert len(everything) >= 25 and all(x["name"] and x["category"] for x in everything)
+    food = assets.emoji_catalog(None, "food-drink")
+    assert {"1f354", "1f9cb"} <= {x["codepoint"] for x in food}
+    assert {x["category"] for x in food} == {"food-drink"}
+    burger = next(x for x in food if x["codepoint"] == "1f354")
+    assert burger["tags"] == ["hamburger"] and burger["credit_required"] is False   # fixture licence is CC0
+    assert assets.list_assets("emoji", None, detail=True) == everything
+
+
+def test_schema_knows_emoji_categories():
+    base = {"schema": "nve.assets/1", "source": "x", "version": 1}
+    e = {"type": "emoji", "pack": "emoji/v1", "files": {"main": {"path": "emoji/v1/1f354.json", "sha256": "0" * 64}},
+         "codepoint": "1f354", "source": {"url": "u"}, "license": {"id": "CC0-1.0"}, "attribution": None}
+    assert assetlib.validate({**base, "assets": {"emoji/1f354": {**e, "category": "food-drink"}}}) == []
+    assert assetlib.validate({**base, "assets": {"emoji/1f354": {**e, "category": "snacks"}}})
 
 
 def test_remote_catalog_listed_without_files_then_pack_fetched_on_first_use(asset_repo):
@@ -143,3 +168,48 @@ def as_pro(tmp_path, monkeypatch):
     assetlib.reset()
     yield
     edition.current.cache_clear()
+
+
+def _sfx(name, concept, intensity=1, duration=0.2, attack_ms=10.0, roles=("text-in",), **kw):
+    return {"file": f"sfx/v1/{name}.m4a", "data": name.encode(), "concept": concept, "intensity": intensity,
+            "duration": duration, "attack_ms": attack_ms, "roles": list(roles), **kw}
+
+
+def test_pick_sfx_by_role_concept_intensity_and_length(asset_repo):
+    asset_repo({"assets-free": {"assets": {
+        "sfx/pop-a": _sfx("pop-a", "pop"), "sfx/pop-b": _sfx("pop-b", "pop"), "sfx/pop-c": _sfx("pop-c", "pop"),
+        "sfx/typing-long": _sfx("typing-long", "typing", duration=9.4),
+        "sfx/boom-1": _sfx("boom-1", "boom", 3, 2.5, 120, ("impact",)),
+        "sfx/boom-drop": _sfx("boom-drop", "boom", 3, 2.8, 1010, ("impact",)),
+        "sfx/thud": _sfx("thud", "impact", 1, 0.2, 5, ("impact",))}}})
+    ids = lambda cue, **kw: [a["id"] for a in assetlib.sfx_candidates(cue, **kw)]   # noqa: E731
+    assert ids({"cue": "text-in", "concept": "pop"}) == ["sfx/pop-a", "sfx/pop-b", "sfx/pop-c"]
+    assert "sfx/typing-long" not in ids({"cue": "text-in", "max_len": 0.3})
+    assert ids({"cue": "text-in", "concept": "no-such"}) == ids({"cue": "text-in"})   # a filter never empties
+    assert ids({"cue": "impact", "intensity": 3}) == ["sfx/boom-1", "sfx/boom-drop"]
+    assert ids({"cue": "impact", "intensity": 2}) == ["sfx/boom-1", "sfx/boom-drop", "sfx/thud"]   # ties kept
+    assert ids({"cue": "impact", "concept": "boom", "max": 0.7}) == ["sfx/boom-1"]     # hit must be played
+    assert ids({"cue": "text-in", "concept": "pop"}, banned={"pop"}) == ["sfx/typing-long"]   # ban by concept
+    assert ids({"cue": "text-in"}, banned={"*"}) == [] and ids({"cue": "money"}) == []
+    picks = [assetlib.pick_sfx({"cue": "text-in", "concept": "pop"}, "proj", n)["id"] for n in range(4)]
+    assert len(set(picks[:3])) == 3 and picks[3] == picks[0]                          # rotates on repeats
+    assert picks == [assetlib.pick_sfx({"cue": "text-in", "concept": "pop"}, "proj", n)["id"] for n in range(4)]
+
+
+def test_cue_hit_lands_on_at_in_the_plan(asset_repo, tmp_path):
+    from nve import compose_plan
+    asset_repo({"assets-free": {"assets": {"sfx/boom-1": _sfx("boom-1", "boom", 3, 2.5, 120, ("impact",))}}})
+    sb = {"project": "p", "output": {"width": 1080, "height": 1920, "fps": 30}, "style": {}, "sources": [],
+          "tracks": {"video": [], "overlay": [],
+                     "audio": [{"kind": "sfx", "cue": "impact", "concept": "boom", "at": 2.0, "volume": 0.3}]}}
+    plan = compose_plan.build(sb, [], tmp_path / "cut.mp4", 5.0, tmp_path, None)
+    assert [(Path(x["path"]).stem, x["at"]) for x in plan["sfx"]] == [("boom-1", 1.88)]
+
+
+def test_pick_sfx_prefers_the_pro_library(asset_repo, as_pro):
+    asset_repo({"assets-pro": {"edition": "pro_assets", "assets": {"sfx/pop-pro": _sfx("pop-pro", "pop")}},
+                "assets-free": {"assets": {"sfx/pop-a": _sfx("pop-a", "pop"), "sfx/boom-1": _sfx(
+                    "boom-1", "boom", 3, 2.5, 120, ("impact",))}}})
+    assert [a["id"] for a in assetlib.sfx_candidates({"cue": "text-in", "concept": "pop"})] == ["sfx/pop-pro"]
+    assert [a["id"] for a in assetlib.sfx_candidates({"cue": "impact"})] == ["sfx/boom-1"]   # Pro has none: public
+    assert [a["id"] for a in assetlib.sfx_candidates({"cue": "text-in"}, banned={"pop-pro"})] == ["sfx/pop-a"]
