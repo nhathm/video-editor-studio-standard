@@ -16,7 +16,8 @@ Các gói Python (numpy, opencv, yt-dlp, faster-whisper…) nve tự cài, khôn
 
 ## Bạn sẽ gặp
 
-- Lần đầu chạy `winget`, PowerShell hỏi đồng ý điều khoản (`[Y] Yes [N] No`): gõ **Y** rồi Enter.
+- **Nút ▶ Run** cạnh mỗi lệnh Claude đưa ra: bấm để chạy lệnh đó, chờ báo `Successfully installed` rồi mới
+  bấm nút của lệnh tiếp theo.
 - Hộp **"Bạn có muốn cho phép ứng dụng này thay đổi thiết bị?"** khi cài từng phần mềm: bấm **Yes / Có**.
 - **Hộp hỏi quyền** trong Claude mỗi khi Claude muốn chạy lệnh: bấm **Allow** (cho phép).
 - **Chờ vài phút** lần đầu dùng nve. Đừng tắt cửa sổ.
@@ -25,37 +26,30 @@ Các gói Python (numpy, opencv, yt-dlp, faster-whisper…) nve tự cài, khôn
 
 Tải app Claude cho Windows ở [claude.ai/download](https://claude.ai/download), cài, mở và đăng nhập.
 
-## 1. Cài phần máy cần (một lần, làm trước)
-
-Mở **PowerShell** (bấm nút Start, gõ `PowerShell`, Enter). Dán từng dòng dưới đây (chuột phải để dán), Enter,
-chờ báo `Successfully installed` rồi mới dán dòng tiếp:
-
-```
-winget install --id Git.Git -e
-```
-
-```
-winget install Python.Python.3.12
-```
-
-```
-winget install Gyan.FFmpeg
-```
-
-```
-winget install OpenJS.NodeJS.LTS
-```
-
-Xong thì **thoát hẳn app Claude** (cả biểu tượng ở khay hệ thống, góc phải thanh taskbar) rồi mở lại, để
-app thấy các phần mềm vừa cài. Thiếu Git thì bước 3 sẽ báo "Cần có Git để thêm marketplace".
-
-Không có `winget`: tải bản cài ở git-scm.com, python.org (tích **Add python.exe to PATH**), gyan.dev/ffmpeg
-và nodejs.org (bản LTS), cài với lựa chọn mặc định.
-
-## 2. Mở thư mục làm việc
+## 1. Mở thư mục làm việc
 
 Tạo một thư mục trống (ví dụ `Video Editor`). Mở app Claude → tab **Code** → tạo phiên mới và chọn thư mục
 đó. Video, dự án và cài đặt của bạn sẽ nằm trong thư mục này.
+
+## 2. Cài phần máy cần (một lần)
+
+Dán vào phiên vừa mở:
+
+```
+Kiểm tra máy Windows này đã có Git, Python 3.10+, ffmpeg và Node.js 22+ chưa (tự chạy lệnh kiểm tra nếu được; không chạy được lệnh nào thì coi như thiếu cả bốn). Với mỗi phần còn thiếu, đưa tôi đúng một lệnh winget, mỗi lệnh nằm riêng một khối code gắn nhãn bash và chỉ một dòng, để tôi bấm nút ▶ Run, theo thứ tự Git trước:
+winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
+winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
+winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements
+Tôi không rành máy tính: nói trước, in đậm, rằng tôi bấm **▶ Run** từng lệnh, chờ báo **Successfully installed** rồi mới bấm lệnh sau, và bấm **Yes / Có** khi Windows hỏi cho phép thay đổi thiết bị. Cuối cùng nhắc tôi **thoát hẳn app Claude** (cả biểu tượng ở khay hệ thống, góc phải thanh taskbar) rồi mở lại. Trả lời ngắn.
+```
+
+Bấm **▶ Run** từng lệnh Claude đưa ra. Xong hết thì **thoát hẳn app Claude** (cả biểu tượng ở khay hệ thống,
+góc phải thanh taskbar) rồi mở lại, để app thấy các phần mềm vừa cài.
+
+Không thấy nút ▶ Run: mở **PowerShell** (bấm nút Start, gõ `PowerShell`, Enter), chép từng lệnh Claude đưa ra,
+chuột phải để dán, Enter. Không có `winget`: tải bản cài ở git-scm.com, python.org (tích **Add python.exe to
+PATH**), gyan.dev/ffmpeg và nodejs.org (bản LTS), cài với lựa chọn mặc định.
 
 ## 3. Cài nve
 

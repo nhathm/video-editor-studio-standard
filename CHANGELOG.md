@@ -2,6 +2,10 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.10 — 2026-12-03
+- Windows install: Claude checks the computer and gives each missing program as one command with a Run button
+  (no typing in PowerShell, no Y/N question from winget).
+
 ## 1.0.9 — 2026-12-03
 - Install guides list what each computer needs (Git, Python, ffmpeg; Node.js recommended for animated emoji)
   and say that claude.ai needs no extra allowed domains: libraries and the caption model come from GitHub.
