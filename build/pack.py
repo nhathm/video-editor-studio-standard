@@ -3,7 +3,6 @@
 
     python3 build/pack.py cloud-pro        -> dist/nve-cloud-pro-<version>.zip
     python3 build/pack.py cloud-standard   -> dist/nve-cloud-standard-<version>.zip
-    python3 build/pack.py cloud-free       -> dist/nve-cloud-free-<version>.zip
 
 The zip holds ONE folder `nve/` that is self-contained: SKILL.md + references + bin at its root, and the
 engine and data next to them (core/nve, templates, blocks, packs, engines.json [, pro]). nve's
@@ -62,7 +61,7 @@ def copy(src: Path, dst: Path, exclude: list[str] = ()) -> None:
 def strip_gated_resources(path: Path, tier: str) -> list[str]:
     """Drop the resources.json entries a public tier never reads (those with an "edition" gate, e.g. the Pro asset
     library, ADR 054), so a public bundle does not even name them. Returns the dropped ids."""
-    if tier == "pro" or not path.exists():
+    if tier in ("pro", "premium") or not path.exists():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     gone = [k for k, v in data.items() if isinstance(v, dict) and v.get("edition")]
@@ -85,8 +84,8 @@ def build(edition: str) -> Path:
     for item in ed["include"]:
         copy(ROOT / item, skill if item == "skills/nve" else skill / item, ed.get("exclude", []))
     strip_gated_resources(skill / "resources.json", ed["tier"])
-    # leak check for the public editions (Standard, Free)
-    if ed["tier"] != "pro":
+    # leak check for the Standard edition
+    if ed["tier"] not in ("pro", "premium"):
         bad = [p for p in skill.rglob("*") if p.is_file() and ("pro/" in str(p.relative_to(skill)) or p.name == ".env")]
         if bad:
             sys.exit(f"{edition} bundle would contain private files: {bad[:5]}")

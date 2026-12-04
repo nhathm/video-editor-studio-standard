@@ -323,7 +323,7 @@ def write_project(plan: dict, motion: Path) -> None:
         if f["is_video"]:
             dst = A / "img" / f"frame{i}.mp4"
             run(["ffmpeg", "-v", "error", "-y", "-ss", f"{f['in']:.3f}", "-t", f"{en - st + 0.1:.3f}", "-i", f["src"], "-an",
-                 "-vf", f"scale={f['w']}:{f['h']}:force_original_aspect_ratio=increase,crop={f['w']}:{f['h']},fps={plan['fps']},format=yuv420p",
+                 "-vf", f"scale={f['w']}:{f['h']}:force_original_aspect_ratio=increase,crop={f['w']}:{f['h']},fps={plan['fps']},{encode.TO_709}",
                  *encode.INTERMEDIATE, str(dst)])
             media = (f'<video id="frv{i}" class="clip frm" src="assets/img/{dst.name}" data-start="{st:.3f}" data-duration="{en - st:.3f}" '
                      f'data-track-index="{40 + i}" muted></video>')

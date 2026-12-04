@@ -79,7 +79,7 @@ def test_an_adapter_crash_still_falls_back_and_is_counted(router, tmp_path):
     seen = E.crashes(ctx.workspace)
     assert seen["demo.a"]["count"] == 2 and "oops" in seen["demo.a"]["error"]
     from nve.env import format_report
-    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "free"}, "level": "L0", "node": None,
+    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "standard"}, "level": "L0", "node": None,
          "opencv": False, "tools": {"ffmpeg": "7", "libass": True}, "keys": {"elevenlabs": False, "heygen": None},
          "engine_crashes": seen}
     assert "demo.a crashed 2x" in format_report(d)

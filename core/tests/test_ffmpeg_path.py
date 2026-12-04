@@ -48,7 +48,7 @@ def test_launcher_runs_nve_with_the_keg_ffmpeg(keg, tmp_path):
 
 def test_doctor_says_how_to_get_libass():
     from nve.env import format_report
-    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "free"}, "level": "L0", "node": None,
+    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "standard"}, "level": "L0", "node": None,
          "opencv": False, "tools": {"ffmpeg": "9.0.2", "libass": False}, "keys": {"elevenlabs": False, "heygen": None}}
     assert "brew install ffmpeg-full" in format_report(d)
     d["tools"]["libass"] = True

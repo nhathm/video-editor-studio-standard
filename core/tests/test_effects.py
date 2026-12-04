@@ -139,3 +139,29 @@ def test_cut_with_hold_smooth_and_effects(tmp_path):
     meta = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json",
                                       str(tmp_path / "cut.mp4")], capture_output=True, text=True).stdout)
     assert meta["streams"][0]["width"] == 96
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg missing")
+@pytest.mark.parametrize("ext", ["jpg", "png"])
+def test_photo_comes_out_bt709_limited_range(tmp_path, ext):
+    """A JPEG is full range with the BT.601 matrix, a PNG is RGB: both must come out as standard HD video
+    (BT.709, tv range), with the colour converted, not just relabelled. Pure red is Y≈63 in BT.709 tv range."""
+    from PIL import Image
+
+    from nve.engines import Ctx
+    from nve.engines.cut_ffmpeg import FfmpegCut
+    img = tmp_path / f"red.{ext}"
+    Image.new("RGB", (96, 160), (255, 0, 0)).save(img, quality=100) if ext == "jpg" else Image.new("RGB", (96, 160), (255, 0, 0)).save(img)
+    segs = timeline.segments([{"src": "a", "in": 0.0, "out": 0.3}], 1.0, 30)
+    for s in segs:
+        s.update({"fx": [], "path": str(img), "kind": "image", "hdr": False, "has_audio": False})
+    out = tmp_path / "cut.mp4"
+    FfmpegCut().run({"segments": segs, "width": 96, "height": 160, "fps": 30, "work": str(tmp_path / "w"),
+                     "out": str(out), "look": "none"}, Ctx(env={"tools": {"ffmpeg": True}}, workspace=None))
+    s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=pix_fmt,color_range,color_space,color_primaries",
+                                   "-select_streams", "v:0", "-of", "json", str(out)], capture_output=True, text=True).stdout)["streams"][0]
+    assert (s["pix_fmt"], s["color_range"], s["color_space"], s["color_primaries"]) == ("yuv420p", "tv", "bt709", "bt709")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "crop=16:16,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+                        "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True)
+    y = float(r.stdout.split("YAVG=")[1].split()[0])
+    assert 60 <= y <= 66, y

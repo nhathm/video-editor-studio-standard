@@ -206,7 +206,7 @@ def test_drive_subfolders(fake_drive):
 
 def test_doctor_report_names_the_drive_state():
     from nve.env import format_report
-    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "free"}, "level": "L0", "node": None,
+    d = {"nve_version": "x", "runtime": "local", "edition": {"tier": "standard"}, "level": "L0", "node": None,
          "opencv": False, "tools": {"ffmpeg": "7", "libass": True}, "keys": {"elevenlabs": False, "heygen": None}}
     assert "Google Drive" not in format_report(d)
     assert "no longer accepts rclone's sign-in" in format_report({**d, "drive": "google_signin_unavailable"})

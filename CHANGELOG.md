@@ -2,6 +2,23 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## Unreleased
+
+## 1.0.11 — 2026-12-04
+- Photos keep their colours: every video nve writes is now BT.709, limited (tv) range. A JPEG used to carry its
+  full range and BT.601 matrix into the render, which some platforms and players show washed out or too
+  contrasty, with reds shifted, and a video mixing photos and clips could be wrong in one part.
+- Colour QC on every render: a final video that is not BT.709 tv range, however it was made, is fixed before it
+  is handed over (labels written without re-encoding; full range or another matrix converted). `qc` reports the
+  colour and flags it.
+- Finished renders (and the `_phone` copy) now say they were made with nve: the FFmpeg/x264 traces (Lavf/Lavc
+  encoder tags, the x264 banner in the stream, engine tags such as `hyperframes_*`) are removed and the file
+  carries `comment = Made with nve <version>` and nve track names. Video is not re-encoded.
+- Editions are now Pro, Premium and Standard (ADR 059). Free and Newbie are gone. Premium has its own tier
+  `premium` with every Pro feature; an install without `EDITION.json` counts as Standard.
+- claude.ai install prompt no longer asks Claude to work silently or reply with fixed wording, which kept it
+  from running in the Claude iOS app; it now asks plainly for the save-skill card and a short reply.
+
 ## 1.0.10 — 2026-12-03
 - Windows install: Claude checks the computer and gives each missing program as one command with a Run button
   (no typing in PowerShell, no Y/N question from winget).

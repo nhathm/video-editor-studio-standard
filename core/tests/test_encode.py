@@ -58,3 +58,57 @@ def test_x264_params_of_a_foreign_file(tmp_path):
 def _has(enc):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True)
     return f" {enc} " in r.stdout
+
+
+def test_brand_replaces_ffmpeg_traces_with_nve(tmp_path):
+    from nve import __version__
+    out = _body(tmp_path / "final.mp4", tags=("-metadata", "hyperframes_version=0.9"))
+    encode.brand(out)
+    data = out.read_bytes()
+    for trace in (b"Lavf", b"Lavc", b"x264 - core", b"hyperframes"):
+        assert trace not in data
+    assert f"Made with nve {__version__}".encode() in data and b"nve Video" in data and b"nve Audio" in data
+    assert encode.frames(out) == 60
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-f", "null", "-"], capture_output=True, text=True)
+    assert r.returncode == 0 and not r.stderr.strip()
+
+
+def _colour(path):
+    import json
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=pix_fmt,color_range,color_space,color_primaries,color_transfer", "-of", "json", str(path)],
+                       capture_output=True, text=True)
+    return json.loads(r.stdout)["streams"][0]
+
+
+def _red_y(path):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "crop=16:16,signalstats,metadata=print:key="
+                        "lavfi.signalstats.YAVG:file=-", "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True)
+    return float(r.stdout.split("YAVG=")[1].split()[0])
+
+
+def test_brand_converts_full_range_jpeg_colour(tmp_path):
+    """A render made from a JPEG outside nve's encode settings (full range, BT.601, like the flopped video):
+    the colour QC converts it to BT.709 tv range. Pure red is Y≈63 there."""
+    src = tmp_path / "red.jpg"
+    ff("-f", "lavfi", "-i", "color=c=0xFF0000:s=64x64", "-frames:v", "1", "-q:v", "1", src)
+    out = tmp_path / "final.mp4"
+    ff("-loop", "1", "-t", "1", "-i", src, "-f", "lavfi", "-t", "1", "-i", "sine", "-c:v", "libx264", "-crf", "1",
+       "-c:a", "aac", out)
+    assert encode.colour(_colour(out)) == "convert"
+    assert encode.brand(out) == "convert"
+    c = _colour(out)
+    assert (c["pix_fmt"], c["color_range"], c["color_space"], c["color_primaries"]) == ("yuv420p", "tv", "bt709", "bt709")
+    assert 60 <= _red_y(out) <= 66
+    assert b"x264 - core" not in out.read_bytes()
+
+
+def test_brand_labels_an_untagged_stream_without_reencoding(tmp_path):
+    out = _body(tmp_path / "final.mp4")   # yuv420p, no colour tags
+    assert encode.colour(_colour(out)) == "untagged"
+    before = encode.probe(out)["video"]["extradata_hash"]
+    assert encode.brand(out) == "untagged"
+    c = _colour(out)
+    assert (c["color_range"], c["color_space"], c["color_primaries"], c["color_transfer"]) == ("tv", "bt709", "bt709", "bt709")
+    assert encode.probe(out)["video"]["extradata_hash"] != before   # the SPS now carries the labels
+    assert encode.brand(out) == "ok"

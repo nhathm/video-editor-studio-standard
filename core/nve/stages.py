@@ -592,7 +592,7 @@ def prepend_cover(cover_jpg: Path, video: Path, out: Path, W: int, H: int, fps: 
             return "copy"
     finally:
         clip.unlink(missing_ok=True)
-    fc = (f"[0:v]scale={W}:{H},fps={fps},format=yuv420p,setsar=1[c];[2:v]fps={fps},format=yuv420p,setsar=1[m];"
+    fc = (f"[0:v]scale={W}:{H},fps={fps},{encode.TO_709},setsar=1[c];[2:v]fps={fps},{encode.TO_709},setsar=1[m];"
           f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo[ca];[2:a]aformat=sample_rates=48000:channel_layouts=stereo[ma];"
           f"[c][ca][m][ma]concat=n=2:v=1:a=1[v][a]")
     run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", f"{seconds:.3f}", "-i", str(cover_jpg),
@@ -655,10 +655,13 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
             result["cover_prepended_s"] = float(cover.get("seconds", 1.0))
     if body != out and out.exists():
         body.unlink(missing_ok=True)
+    from nve import encode
+    result["colour_fix"] = encode.brand(out)   # "ok" | "untagged" (labelled) | "convert" (re-encoded)
     if phone:
         ph = prj.p("renders", f"{name}_phone.mp4")
         run(["ffmpeg", "-v", "error", "-y", "-i", str(out), "-c:v", "libx264", "-crf", "24", "-preset", "medium",
-             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(ph)])
+             "-pix_fmt", "yuv420p", *encode.BT709, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(ph)])
+        encode.brand(ph, "160k")
         result["phone"] = str(ph)
     result["qc"] = qc(prj, out, sb)
     if not result["qc"]["issues"]:   # the segments are only needed to redo this render: free the disk
@@ -690,6 +693,11 @@ def qc(prj: Project, video: Path, sb: dict | None = None) -> dict:
             res["issues"].append(f"size {res['width']}x{res['height']} != planned {o['width']}x{o['height']}")
     if not res["has_audio"]:
         res["issues"].append("no audio stream")
+    from nve import encode
+    v = encode.probe(video).get("video") or {}
+    res["colour"] = f"{v.get('pix_fmt')} {v.get('color_range')}/{v.get('color_space')}/{v.get('color_primaries')}"
+    if encode.colour(v) != "ok":
+        res["issues"].append(f"colour {res['colour']} is not BT.709 tv range")
     if res["lufs"] is not None and not -16.5 <= res["lufs"] <= -12.5:
         res["issues"].append(f"loudness {res['lufs']} LUFS (target -14)")
     if res["true_peak"] is not None and res["true_peak"] > -1.0:

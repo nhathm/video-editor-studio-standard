@@ -13,9 +13,18 @@ from pathlib import Path
 
 from nve.util import log, run
 
-INTERMEDIATE = ["-c:v", "libx264", "-crf", "8", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
-PROXY = ["-c:v", "libx264", "-crf", "28", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
-FINAL = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"]
+# Every video nve writes is BT.709, limited (tv) range, the standard for HD video. A photo (JPEG: full range,
+# BT.601 matrix) or a PNG/raw RGB frame would otherwise carry its own range and matrix into the render: platforms
+# and players that ignore those flags then show it washed out or too contrasty, with reds shifted, and a joined
+# video mixing both kinds would be wrong in one part. TO_709 converts (explicit, so ffmpeg 6 does it too) and
+# labels the frames (ffmpeg 7 takes primaries/transfer from the frames, not from -color_primaries); BT709 tags
+# the encoder for the inputs that come without TO_709.
+BT709 = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+TO_709 = ("scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,"
+          "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709")
+INTERMEDIATE = ["-c:v", "libx264", "-crf", "8", "-preset", "veryfast", "-pix_fmt", "yuv420p", *BT709]
+PROXY = ["-c:v", "libx264", "-crf", "28", "-preset", "ultrafast", "-pix_fmt", "yuv420p", *BT709]
+FINAL = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", *BT709]
 AAC = ["-c:a", "aac", "-b:a", "192k"]
 
 _PROFILES = {"High": "high", "Main": "main", "Constrained Baseline": "baseline", "Baseline": "baseline"}
@@ -91,6 +100,64 @@ def still_clip(image: Path, seconds: float, body: Path, out: Path) -> bool:
         return False
     got = probe(out).get("video") or {}
     return bool(got.get("extradata_hash")) and got.get("extradata_hash") == v.get("extradata_hash")
+
+
+_SEI = {"h264": "6", "hevc": "39|40"}   # NAL unit types of SEI messages (x264/x265 write their banner there)
+
+
+_UNSET = (None, "", "unknown", "unspecified", "reserved")
+_RETAG = {"h264": "h264_metadata", "hevc": "hevc_metadata"}
+
+
+def colour(v: dict) -> str:
+    """How the video stream's colour stands against BT.709 tv range: "ok"; "untagged" (no range/matrix written,
+    players already read it as BT.709, so it only needs the labels); or "convert" (full range or another matrix,
+    e.g. a JPEG's BT.601: the pixels must be converted)."""
+    rng, mat = v.get("color_range"), v.get("color_space")
+    prim, trc = v.get("color_primaries"), v.get("color_transfer")
+    if rng == "tv" and mat == "bt709" and prim in ("bt709", *_UNSET) and trc in ("bt709", *_UNSET):
+        return "ok" if prim == "bt709" and trc == "bt709" else "untagged"
+    if rng in ("tv", *_UNSET) and mat in ("bt709", *_UNSET) and prim in ("bt709", *_UNSET):
+        return "untagged"
+    return "convert"
+
+
+def brand(path: Path, audio_bitrate: str = "192k") -> str:
+    """Last step of every render: make the file standard HD video that says it was made with nve.
+
+    Colour QC first (see `colour`): a stream not in BT.709 tv range is fixed here, whatever made it. Missing labels
+    are written into the stream (no re-encode); full range or another matrix is converted, the one case that
+    re-encodes the video. Then the FFmpeg/x264 traces go: every container tag (Lavf encoder, engine tags such as
+    hyperframes_*), the SEI messages that carry the x264 version and options, and the Lavc banner of the AAC
+    stream (re-encoded with the bitexact flag). `comment` and the track handler names say nve. Done in place;
+    on failure the original file is kept. Returns the colour verdict: "ok", "untagged" (labelled) or "convert"."""
+    from nve import __version__
+    v = probe(path).get("video") or {}
+    codec, verdict = v.get("codec_name"), colour(v)
+    sei = f"filter_units=remove_types={_SEI[codec]}" if codec in _SEI else ""
+    if verdict == "convert":
+        vcodec = ["-vf", TO_709, *FINAL, "-bsf:v", f"filter_units=remove_types={_SEI['h264']}"]
+        log(f"{path.name}: colour {v.get('color_range')}/{v.get('color_space')} is not BT.709 tv range; converting")
+    else:
+        bsf = [sei] if sei else []
+        if verdict == "untagged" and codec in _RETAG:
+            bsf.append(f"{_RETAG[codec]}=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:"
+                       "matrix_coefficients=1")
+        vcodec = ["-c:v", "copy", *(["-bsf:v", ",".join(bsf)] if bsf else []),
+                  *(BT709 if verdict == "untagged" else [])]
+    tmp = path.with_name(path.stem + ".brand" + path.suffix)
+    r = run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", *vcodec,
+             "-c:a", "aac", "-b:a", audio_bitrate, "-flags:a", "+bitexact", "-fflags", "+bitexact",
+             "-map_metadata", "-1", "-map_chapters", "-1",
+             "-metadata", f"comment=Made with nve {__version__}", "-metadata", "creation_time=now",
+             "-metadata:s:v", "handler_name=nve Video", "-metadata:s:a", "handler_name=nve Audio",
+             "-movflags", "+faststart", str(tmp)], check=False)
+    if r.returncode == 0 and tmp.exists() and frames(tmp) == frames(path):
+        tmp.replace(path)
+    else:
+        log(f"could not rewrite {path.name}; kept the original")
+        tmp.unlink(missing_ok=True)
+    return verdict
 
 
 def frames(path: Path) -> int:

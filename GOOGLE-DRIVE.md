@@ -8,7 +8,7 @@ thoại bị giới hạn khoảng 30 MB, nên video lớn đi qua Google Drive:
 | **nve › google-raw-input**: bạn tải video gốc lên đây | `google-drive/google-raw-input/` |
 | **nve › google-edited-output**: video đã dựng xuất hiện ở đây | `google-drive/google-edited-output/` |
 
-Có ở cả bản Pro và bản Free, từ **1.0.2**. Chỉ chạy với Claude Code trên máy tính, không có trên claude.ai.
+Có ở mọi bản (Pro, Premium, Standard), từ **1.0.2**. Chỉ chạy với Claude Code trên máy tính, không có trên claude.ai.
 nve không bao giờ xoá file (trên Drive hay trên máy) và không tạo link chia sẻ.
 
 ## 1. Update plugin lên 1.0.2 (trên máy tính)

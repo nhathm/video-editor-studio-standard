@@ -56,6 +56,31 @@ Tự gõ lần lượt vào ô chat (Claude không tự chạy được lệnh `
 
 Nếu được hỏi cài cho ai / phạm vi nào, chọn dòng đầu (**cho bạn**, "user").
 
+**Gõ lệnh mà chỉ mở ra màn hình plugin / marketplace, không cài gì** (hay gặp ở app desktop và extension VS Code):
+ngay trong màn hình đó chọn **Add marketplace**, dán `nhathm/video-editor-studio-standard`, rồi cài **nve** trong danh sách
+hiện ra. Hoặc cài bằng **Terminal** (bấm Cmd + Space, gõ `Terminal`, Enter), dán từng lệnh, Enter:
+
+```
+claude plugin marketplace add nhathm/video-editor-studio-standard
+```
+
+```
+claude plugin install nve@nve-studio
+```
+
+**Đổi từ bản nve khác sang bản này** (các bản cùng tên `nve-studio`, không cài song song được): chạy hai lệnh này
+trước hai lệnh trên. Báo "not found" thì bỏ qua. Video, dự án và cài đặt của bạn vẫn giữ nguyên.
+
+```
+claude plugin uninstall nve@nve-studio
+```
+
+```
+claude plugin marketplace remove nve-studio
+```
+
+Báo không có lệnh `claude`: dùng cách trong màn hình plugin ở trên.
+
 ## 4. Dùng
 
 Mở **phiên mới** trong cùng thư mục, kéo video vào và gõ:

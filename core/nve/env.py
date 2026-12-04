@@ -228,7 +228,7 @@ def format_report(d: dict) -> str:
         if caps == []:
             # Typical of the claude.ai Free plan: only package hosts are reachable and domains cannot be added.
             lines.append("  -> no automatic captions here: paste the spoken words to make captions.")
-            if (d.get("edition") or {}).get("tier") != "pro":
+            if (d.get("edition") or {}).get("tier") not in ("pro", "premium"):
                 lines.append("     (with Claude Pro you can allow the download hosts and get automatic captions)")
         elif caps == ["whisper-git"]:
             lines.append("  -> captions: whisper model from the GitHub mirror (Hugging Face blocked)")

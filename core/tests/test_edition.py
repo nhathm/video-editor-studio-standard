@@ -22,23 +22,23 @@ def as_edition(tmp_path, monkeypatch):
     edition.current.cache_clear()
 
 
-@pytest.mark.parametrize("content", [None, "{not json", "[]", {"tier": "premium"}, {"edition": "x"}])
-def test_missing_or_bad_file_is_free(as_edition, content):
+@pytest.mark.parametrize("content", [None, "{not json", "[]", {"tier": "free"}, {"edition": "x"}])
+def test_missing_or_bad_file_is_standard(as_edition, content):
     as_edition(content)
-    assert edition.current() == {"edition": "free", "tier": "free"}
+    assert edition.current() == {"edition": "standard", "tier": "standard"}
     assert not any(edition.has(f) for f in edition.FEATURES)
 
 
-@pytest.mark.parametrize("tier", ["standard", "free"])
-def test_public_tiers_have_no_pro_features(as_edition, tier):
-    as_edition({"edition": tier, "tier": tier})
-    assert edition.tier() == tier
+def test_standard_has_no_pro_features(as_edition):
+    as_edition({"edition": "standard", "tier": "standard"})
+    assert edition.tier() == "standard"
     assert not any(edition.has(f) for f in edition.FEATURES)
 
 
-def test_pro_has_every_pro_feature(as_edition):
-    as_edition({"tier": "pro"})
-    assert edition.current()["edition"] == "pro"
+@pytest.mark.parametrize("tier", ["pro", "premium"])
+def test_pro_and_premium_have_every_pro_feature(as_edition, tier):
+    as_edition({"tier": tier})
+    assert edition.current()["edition"] == tier
     assert all(edition.has(f) for f in edition.FEATURES)
 
 
@@ -56,12 +56,12 @@ def test_install_carries_an_edition_file():
 
 @pytest.mark.skipif(not (PRO_ROOT / "python" / "nve_pro").is_dir(), reason="only the Pro repo ships pro/")
 def test_pro_folder_alone_never_unlocks_pro(as_edition, asset_repo, tmp_path):
-    """Even with pro/ on disk, a Free edition file hides Pro commands, templates/blocks and the Pro asset library."""
+    """Even with pro/ on disk, a Standard edition file hides Pro commands, templates/blocks and the Pro asset library."""
     asset_repo({"assets-pro": {"edition": "pro_assets", "assets": {
         "sfx/zz-pro-sfx": {"file": "sfx/v1/zz-pro-sfx.m4a", "data": b"pro-sfx"},
         "bgm/zz-pro-bgm": {"file": "bgm/v1/zz-pro-bgm.m4a", "data": b"pro-bgm", "title": "zz-pro-bgm"}}}})
 
-    as_edition({"tier": "free"})
+    as_edition({"tier": "standard"})
     assetlib.reset()
     assert not pro.available()
     assert "pro" not in [ns for ns, _ in registry._roots("template", tmp_path)]
@@ -103,7 +103,7 @@ def test_edition_files_are_valid():
         assert name == f"{e['runtime']}-{e['tier']}", name
         for item in e["include"]:
             assert (INSTALL_ROOT / item).exists(), f"{name} includes missing {item}"
-        if e["tier"] != "pro":
+        if e["tier"] not in edition.PRO_TIERS:
             assert not any(i == "pro" or i.startswith("pro/") for i in e["include"]), name
 
 
@@ -124,7 +124,7 @@ def test_export_drops_what_only_pro_includes():
         pytest.skip("no Pro edition files here")
     pro_files = sorted(f"editions/{n}.json" for n, e in eds.items() if e["tier"] == "pro")
     for pub in exp.EDITIONS:
-        if exp.tier_of(pub) == "pro":
+        if exp.ships_pro(pub):
             continue   # Premium ships the Pro tree: export_tree drops nothing for it (ADR 058)
         drop = exp.edition_drop(pub, INSTALL_ROOT)
         assert "pro" in drop
@@ -141,5 +141,6 @@ def test_public_bundles_drop_edition_gated_resources(tmp_path):
             "assets-pro": {"kind": "assets", "edition": "pro_assets"}}
     f.write_text(json.dumps(data))
     assert pack.strip_gated_resources(f, "pro") == [] and json.loads(f.read_text()) == data
-    assert pack.strip_gated_resources(f, "free") == ["assets-pro"]
+    assert pack.strip_gated_resources(f, "premium") == []
+    assert pack.strip_gated_resources(f, "standard") == ["assets-pro"]
     assert set(json.loads(f.read_text())) == {"whisper-small", "assets-free"}

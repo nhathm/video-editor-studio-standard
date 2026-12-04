@@ -71,7 +71,7 @@ class FfmpegCut(Engine):
             pfx = effects.frame_fn(fx, W, H, FPS)        # frame effects need the frame pipe
             if grade is None and pfx is None:
                 look = ffmpeg_filter(job.get("look", "none"))
-                run(["ffmpeg", "-v", "error", "-y", *inp, "-vf", vf + (f",{look}" if look else "") + (f",{ffx}" if ffx else "") + ",format=yuv420p",
+                run(["ffmpeg", "-v", "error", "-y", *inp, "-vf", vf + (f",{look}" if look else "") + (f",{ffx}" if ffx else "") + f",{encode.TO_709}",
                      "-frames:v", str(n), "-an", *enc, str(vo)])
                 got = int(run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
                                "stream=nb_read_frames", "-of", "csv=p=0", str(vo)]).stdout.strip() or 0)
@@ -144,7 +144,7 @@ class FfmpegCut(Engine):
         dec = subprocess.Popen(["ffmpeg", "-v", "error", *inp, "-vf", vf + ",format=bgr24", "-frames:v", str(n),
                                 "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
         e = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
-                              "-r", str(FPS), "-i", "-", *enc, str(vo)], stdin=subprocess.PIPE)
+                              "-r", str(FPS), "-i", "-", "-vf", encode.TO_709, *enc, str(vo)], stdin=subprocess.PIPE)
         k, last, size = 0, None, W * H * 3
         while k < n:
             b = dec.stdout.read(size)

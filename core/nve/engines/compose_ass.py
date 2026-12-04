@@ -495,7 +495,7 @@ class Ass(Engine):
             cur, n = f"[v{n}]", n + 1
         for f in plan.get("frames", []):  # B-roll in rounded frames
             cur, n = _frame(f, plan, cur, n, inputs, vchain, work)
-        vchain.append(f"{cur}subtitles=subs.ass:fontsdir=fonts[vout]")
+        vchain.append(f"{cur}subtitles=subs.ass:fontsdir=fonts,{encode.TO_709}[vout]")
 
         achain, mix = [], ["[0:a]"]
         if plan["bgm"]:
@@ -517,7 +517,7 @@ class Ass(Engine):
         achain.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000[aout]")
         fc = ";".join(vchain + achain)
         out = Path(job["out"]).resolve() if not job.get("snapshot_at") else work / "preview.mp4"
-        vcodec = ["-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-pix_fmt", "yuv420p"] if job.get("snapshot_at") else encode.FINAL
+        vcodec = ["-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-pix_fmt", "yuv420p", *encode.BT709] if job.get("snapshot_at") else encode.FINAL
         r = run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", fc, "-map", "[vout]", "-map", "[aout]",
                  *vcodec, *encode.AAC,
                  "-t", f"{END:.3f}", "-movflags", "+faststart", str(out)], cwd=work, check=False)
