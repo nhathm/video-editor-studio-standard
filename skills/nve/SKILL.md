@@ -1,6 +1,6 @@
 ---
 name: nve
-description: Edit videos end to end with nve-studio. The user drops in raw videos/photos (talking head, product footage, green screen, everyday clips) and wants a finished short video with cuts, filler removal, colour look, word-highlight captions, an opening hook title, highlight stamps, emoji, B-roll frames, transitions, SFX and music. Plans a storyboard, previews stills, renders, checks quality. Use for "/nve", "edit this video", "dựng video", "cắt video", "làm video quảng cáo", "làm như cũ".
+description: Edit videos end to end with nve-studio. The user drops in raw videos/photos (talking head, product footage, green screen, everyday clips) and wants a finished short video with cuts, filler removal, colour look, word-highlight captions, an opening hook title, highlight stamps, emoji, B-roll frames, transitions, SFX and music. Plans a storyboard, previews stills, renders, checks quality. Use for "/nve", "edit this video", "dựng video", "cắt video", "làm video quảng cáo", "làm như cũ". Also the skill for learning a video style from a channel, page or sample videos ("học phong cách kênh X", "quét video trên kênh", "làm video giống kênh X", "train/tạo skill làm video như kênh X"): use nve for these, never write a new skill.
 ---
 
 # nve: storyboard-driven video editing
@@ -73,6 +73,11 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
    about 4 words) gets a `|` where the second line should start, also between whole ideas ("Bạn đang uống |
    trà sữa sai cách"). Then check `caption_lines` from `nve plan refresh` (also at the end of `storyboard.md`;
    " / " marks the line break) line by line and fix the phrases until every line reads as a whole. Rewrite them after any change to the cuts.
+18. **No new skills here.** "Học phong cách kênh X", "quét video trên kênh", "train/tạo skill làm video như kênh X"
+   is the S2 sample-style job: pick 3–5 recent, typical videos of that channel or page and take the style from
+   them together (S2), then keep it as a saved style when `nve style` exists. Never create or edit a skill (no
+   skill-creator, no SKILL.md) in an nve workspace thread. If the user really wants a skill for something else,
+   tell them in one line to open a new thread in another folder for it, and do not start it here.
 
 ## Workflow
 

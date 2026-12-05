@@ -4,6 +4,12 @@ Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is ch
 
 ## Unreleased
 
+## 1.0.12 — 2026-12-05
+- Requests to learn a channel's style ("học phong cách kênh X", "train/tạo skill làm video như kênh X") now go
+  to nve (sample style, saved style) instead of creating a new skill. The workspace CLAUDE.md gets an nve
+  section, written by `nve init` and kept current by `nve doctor` (your own text outside it is kept): every
+  video request goes through `/nve`, and no skill is created in the workspace; for another skill, open a new
+  thread in another folder.
 ## 1.0.11 — 2026-12-04
 - Photos keep their colours: every video nve writes is now BT.709, limited (tv) range. A JPEG used to carry its
   full range and BT.601 matrix into the render, which some platforms and players show washed out or too

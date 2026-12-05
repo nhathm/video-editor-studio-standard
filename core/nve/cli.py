@@ -50,6 +50,8 @@ def cmd_init(a):
     (ws / "custom" / "README.md").write_text(
         "# custom/\n\nYour own templates, blocks, scripts, fonts and brand kits. nve updates never touch this folder.\n"
         "Code Claude writes for you lands in custom/scripts/<name>/ (reusable) or projects/<p>/work/scripts/ (one-off).\n")
+    from nve import workspace_rules
+    workspace_rules.write(ws)
     remember_workspace(ws)
     out({"workspace": str(ws), "remembered": True,
          "next": f"Open this folder in Claude Code (desktop app: choose {ws} as the folder; terminal: cd it and run claude)."})
@@ -58,6 +60,9 @@ def cmd_init(a):
 def cmd_doctor(a):
     from nve.env import doctor, format_report
     ws = find_workspace()
+    if ws:
+        from nve import workspace_rules
+        workspace_rules.write(ws)   # keep the workspace CLAUDE.md rules current with this nve version
     d = doctor(ws, refresh=a.refresh or a.deep, deep=a.deep)
     if a.json:
         out(d)
