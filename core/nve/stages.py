@@ -52,8 +52,12 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
         if info["kind"] == "video" and info["has_audio"]:
             info["loudness_lufs"] = loudness(path)
         words = timeline.load_words(prj.p(info["transcript"])) if info.get("transcript") else []
-        if info["kind"] == "video" and info["has_audio"] and not info.get("transcript"):
-            # no transcript engine worked: estimate speech from the audio and keep its pauses for cutting
+        if info["kind"] == "video" and info["has_audio"] and not words:
+            # no transcript engine worked, or the one that ran heard no words (noise, music, a quiet voice):
+            # estimate speech from the audio and keep its pauses for cutting. An empty transcript must not
+            # read as "this clip has no speech" (that turned a noisy talking clip into a mute-audio question).
+            if info.pop("transcript", None):   # an empty transcript would make plan drop the clip
+                info["transcript_empty"] = True
             sp = prj.p("analysis", "transcripts", f"{s['id']}.silences.json")
             holes = silences(path)
             dump_json(sp, [[round(a, 3), round(b, 3)] for a, b in holes])
@@ -61,6 +65,7 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
             info["speech_ratio"] = round(voiced / info["duration"], 2) if info["duration"] else 0.0
             info["speech_estimated_from"] = "audio (no transcript: no captions, cuts on pauses only)"
             info["words"] = 0
+            info["needs_review"] = False
             out["sources"].append(info)
             continue
         # speaking time = runs of words with short gaps, so natural pauses between words count as speech
@@ -87,6 +92,19 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
         out["greenscreen_sources"] = gs
         out["hint_greenscreen"] = ("Green screen detected: plan draft turns on style.key and a default background. "
                                    "Look at a frame: if text on products reads backwards (front camera), set output.flip.")
+    lost = [x for x in out["sources"] if x.get("transcript_error") or x.get("transcript_empty")]
+    if lost:
+        out["transcript_missing"] = [{"source": x["id"], "engine": x.get("transcript_engine"),
+                                      "error": x.get("transcript_error"), "speech_ratio_estimated": x["speech_ratio"],
+                                      "loudness_lufs": x.get("loudness_lufs")} for x in lost]
+        out["hint_transcript"] = (
+            "No usable transcript for " + ", ".join(x["id"] for x in lost) + ". Tell the user in one line, with the "
+            "engine error if there is one: captions and word-level cuts need a transcript, so the edit cuts on pauses "
+            "only. Sound is heard on speech_ratio_estimated of the clip: if that clip is someone talking, the speech "
+            "engine could not make out the words (noise, music, a quiet or distant voice). Offer: `nve connect "
+            "elevenlabs` (Scribe, best for Vietnamese and noisy audio), then `nve ingest` again. Do not retry other "
+            "engines by hand and do not write a transcript yourself. If the clip is not someone talking (B-roll, "
+            "music), say nothing about it and ask whether to mute its sound instead.")
     if any(x.get("needs_review") for x in out["sources"]):
         out["next"] = ("Transcript came from whisper: proof-read it before planning "
                        "(`nve transcript show`, write the corrections file, `nve transcript check`).")

@@ -3,8 +3,8 @@
   "chains": {
     "transcribe": [
       "scribe",
-      "whisper",
-      "faster-whisper"
+      "faster-whisper",
+      "whisper"
     ],
     "cut": [
       "ffmpeg"

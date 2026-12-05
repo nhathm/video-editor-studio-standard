@@ -8,3 +8,4 @@ dist/
 .env
 node_modules/
 evals/results/
+build/claude_ai_probe/clips/

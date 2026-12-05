@@ -10,8 +10,8 @@ Settings → Capabilities → Skills.
 ## Network allowlist (once per account)
 
 The sandbox may only reach allowed domains. Package hosts (github.com, PyPI, npm) are reachable without
-adding them, and that is all nve strictly needs: the asset library (SFX, BGM, emoji) and the whisper-small
-model come from the git mirror `nhathm/nve-resources`. Optional domains:
+adding them, and that is all nve strictly needs: the asset library (SFX, BGM, emoji) and the whisper
+models (large-v3-turbo, 814 MB; whisper-small as the fallback) come from the git mirror `nhathm/nve-resources`. Optional domains:
 
 | Domain | For |
 |---|---|
@@ -35,8 +35,9 @@ when it matters: they have an ElevenLabs key and `api.elevenlabs.io` is blocked,
 is no `add_repo`. nve still cuts, grades and renders (compose falls back to ASS). Captions: Scribe and the
 Hugging Face whisper models are blocked, so `nve doctor` reports `captions: []` and says to paste the spoken
 words; tell the user that in one line and do not send them to the allowlist settings. When github.com is
-reachable, doctor reports `captions: ["whisper-git"]` instead: whisper-small comes from the git mirror
-`nhathm/nve-resources` (cached in `~/.cache/nve/whisper-small`), so captions work without the allowlist.
+reachable, doctor reports `captions: ["whisper-git"]` instead: whisper large-v3-turbo (814 MB, peaks at ~1.6 GB of
+memory; whisper-small below 3 GB) comes from the git mirror `nhathm/nve-resources` (cached in
+`~/.cache/nve/<model>`), so captions work without the allowlist. The first transcript of a chat downloads it.
 
 ## Reference links (optional)
 
@@ -56,7 +57,7 @@ often refuses servers even then. When the download fails, ask the user in one li
 - Deliver to `/mnt/user-data/outputs/`: the final video, the cover image, the credits text and `project.zip`
   (`storyboard.json`, `storyboard.md`, `analysis/`, `project.md`, without `work/`) so the user can continue later.
 - Engines: without Node/Chrome, compose falls back to ffmpeg/ASS automatically (no animated emoji).
-  Transcripts: Scribe (key) → whisper (Node) → faster-whisper (pip + model download) → none. With none,
+  Transcripts: Scribe (key) → faster-whisper (pip + large-v3-turbo download) → whisper (Node) → none. With none,
   nve measures speech on the audio and cuts on pauses, but there are **no captions**: tell the user and
   offer captions from a script they paste.
 - Python: nve needs numpy + Pillow (usually present). Skin retouch needs opencv

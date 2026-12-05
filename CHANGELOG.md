@@ -4,6 +4,17 @@ Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is ch
 
 ## Unreleased
 
+## 1.0.13 — 2026-12-05
+- Better Vietnamese transcripts without an ElevenLabs key. faster-whisper now uses whisper large-v3-turbo
+  (about 4 % of words wrong on a noisy phone clip, against 45-49 % for whisper-small) when the machine or
+  sandbox has at least 3 GB of memory. Where Hugging Face is blocked (claude.ai Free) it comes from the GitHub
+  mirror `nhathm/nve-resources` (814 MB, downloaded once per chat); whisper-small stays the fallback.
+- Fewer made-up captions: voice detection skips stretches with no one talking, audio is levelled before
+  transcription, and the sentences whisper invents on noise ("Hãy subscribe cho kênh … để không bỏ lỡ những
+  video hấp dẫn") are dropped.
+- A clip whose transcript comes back empty is no longer treated as "no speech": it is cut on pauses, kept in
+  the draft, and ingest says why there are no captions (`hint_transcript`) instead of asking to mute it.
+- Transcript engines: Scribe (key) → faster-whisper → whisper (Node).
 ## 1.0.12 — 2026-12-05
 - Requests to learn a channel's style ("học phong cách kênh X", "train/tạo skill làm video như kênh X") now go
   to nve (sample style, saved style) instead of creating a new skill. The workspace CLAUDE.md gets an nve

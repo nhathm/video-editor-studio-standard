@@ -191,8 +191,8 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         captions.append("whisper")
     elif reach("github.com"):
         from nve import resources
-        if "whisper-small" in resources.catalog():
-            captions.append("whisper-git")   # whisper-small from the git mirror nhathm/nve-resources
+        if {"whisper-large-v3-turbo", "whisper-small"} & set(resources.catalog()):
+            captions.append("whisper-git")   # whisper from the git mirror nhathm/nve-resources
     level = "L0" + ("+elevenlabs" if keys["elevenlabs"] else "") + ("+heygen" if heygen else "")
     data = {"nve_version": __version__, "checked_at": int(time.time()), "runtime": runtime,
             "install_root": str(INSTALL_ROOT), "workspace": str(ws) if ws else None,

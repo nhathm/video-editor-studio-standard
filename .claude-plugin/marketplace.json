@@ -4,7 +4,7 @@
   "plugins": [
     {
       "name": "nve",
-      "source": {"source": "github", "repo": "nhathm/video-editor-studio-standard", "ref": "v1.0.12"},
+      "source": {"source": "github", "repo": "nhathm/video-editor-studio-standard", "ref": "v1.0.13"},
       "description": "Storyboard-driven video editing with /nve. Installs the current release tag."
     }
   ]

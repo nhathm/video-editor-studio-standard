@@ -20,10 +20,74 @@ ALLOWLIST_HINT = ("on claude.ai, add api.elevenlabs.io, huggingface.co, *.huggin
                   "Settings > Capabilities > Additional allowed domains (web or desktop app)")
 
 
-def extract_audio(src: Path, dst: Path) -> Path:
+# Whisper reads a quiet voice (a phone across the room, -40 LUFS) as silence and then invents a sentence.
+# Raise every clip to speech level first; the cut lowers rumble that VAD would take for a voice.
+WHISPER_AF = "highpass=f=80,loudnorm=I=-20:TP=-2:LRA=11"
+
+
+def _write(out: str, data: dict) -> None:
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def extract_audio(src: Path, dst: Path, normalize: bool = False) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
+    af = ["-af", WHISPER_AF] if normalize else []
+    run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", *af, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
     return dst
+
+
+# Sentences whisper makes up on noise, music or silence (learnt from YouTube outros in its training data).
+# Seen on real nve clips: a pickleball court and a meeting room with no one talking to the camera came back
+# as "Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn". Matched on lower-case words
+# without punctuation; a match drops those words (kept in the transcript's "dropped" list).
+HALLUCINATIONS = [
+    r"(?:các bạn )?(?:hãy )?(?:like và )?(?:subscribe|đăng ký|đăng kí)(?: \S+){0,6}? kênh(?: \S+){0,4}? "
+    r"(?:để )?(?:không )?bỏ lỡ (?:những )?video hấp dẫn",
+    r"(?:để )?không bỏ lỡ những video hấp dẫn",
+    r"ghiền mì gõ",
+    r"(?:hãy )?(?:subscribe|đăng ký|đăng kí) cho kênh la ?la school",
+    r"(?:subtitles?|phụ đề)(?: được \S+)? (?:by|bởi) (?:cộng đồng )?(?:the )?amara(?: org)?(?: community)?",
+]
+
+
+def drop_hallucinations(words: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Split word dicts ({"text", "start", "end"}) into (kept, dropped) by the HALLUCINATIONS patterns."""
+    import re
+    norm = [re.sub(r"[^\w]+", " ", w["text"].lower()).strip() for w in words]
+    text, spans = "", []
+    for i, t in enumerate(norm):
+        if not t:
+            continue
+        if text:
+            text += " "
+        spans.append((len(text), len(text) + len(t), i))
+        text += t
+    bad: set[int] = set()
+    for pat in HALLUCINATIONS:
+        for m in re.finditer(pat, text):
+            bad |= {i for a, b, i in spans if a < m.end() and b > m.start()}
+    kept = [w for i, w in enumerate(words) if i not in bad]
+    dropped = [w for i, w in enumerate(words) if i in bad]
+    return kept, dropped
+
+
+def scribe_shape(engine: str, lang: str | None, words: list[dict]) -> dict:
+    """whisper words [{"text", "start", "end"}] -> Scribe-shaped transcript, made-up sentences removed."""
+    kept, dropped = drop_hallucinations(words)
+    if dropped:
+        log(f"{engine}: dropped {len(dropped)} made-up words (\"{' '.join(w['text'] for w in dropped)[:80]}\")")
+    out, prev = [], None
+    for w in kept:
+        if prev is not None and w["start"] > prev:
+            out.append({"type": "spacing", "text": " ", "start": prev, "end": w["start"]})
+        out.append({"type": "word", "text": w["text"], "start": w["start"], "end": w["end"]})
+        prev = w["end"]
+    data = {"engine": engine, "language_code": lang, "words": out}
+    if dropped:
+        data["dropped"] = [{"text": w["text"], "start": w["start"], "end": w["end"], "why": "whisper made-up sentence"}
+                           for w in dropped]
+    return data
 
 
 def _multipart(fields: dict[str, str], file_field: str, file_path: Path) -> tuple[bytes, str]:
@@ -73,7 +137,7 @@ class Scribe(Engine):
         except (urllib.error.URLError, OSError) as e:
             raise EngineError("no_network", f"network: {getattr(e, 'reason', e)} (after one retry; {ALLOWLIST_HINT})") from e
         data["engine"] = "scribe"
-        Path(job["out"]).write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        _write(job["out"], data)
         return {"out": job["out"], "words": sum(1 for w in data.get("words", []) if w.get("type") == "word")}
 
 
@@ -92,7 +156,7 @@ class Whisper(Engine):
         from nve.env import npx
         node = ctx.env["node"]
         work = Path(job["work"])
-        audio = extract_audio(Path(job["src"]), work / f"{Path(job['out']).stem}.wav")
+        audio = extract_audio(Path(job["src"]), work / f"{Path(job['out']).stem}.wav", normalize=True)
         lang = job.get("language")
         model = "small.en" if lang in (None, "en") else "small"
         args = ["transcribe", str(audio.resolve()), "--json", "--model", model]
@@ -104,26 +168,19 @@ class Whisper(Engine):
         if not tj.exists():
             raise EngineError("failed", "whisper produced no transcript.json")
         raw = json.loads(tj.read_text())
-        words = raw if isinstance(raw, list) else raw.get("words", [])
-        out, prev = [], None
-        for w in words:
-            text = (w.get("text") or "").strip()
-            if not text or w.get("start") is None or w.get("end") is None:
-                continue
-            if prev is not None and w["start"] > prev:
-                out.append({"type": "spacing", "text": " ", "start": prev, "end": w["start"]})
-            out.append({"type": "word", "text": text, "start": w["start"], "end": w["end"]})
-            prev = w["end"]
+        words = [{"text": (w.get("text") or "").strip(), "start": w["start"], "end": w["end"]}
+                 for w in (raw if isinstance(raw, list) else raw.get("words", []))
+                 if (w.get("text") or "").strip() and w.get("start") is not None and w.get("end") is not None]
         tj.unlink()
-        Path(job["out"]).write_text(json.dumps({"engine": "whisper", "language_code": lang, "words": out},
-                                               ensure_ascii=False, indent=1))
-        return {"out": job["out"], "words": sum(1 for x in out if x["type"] == "word")}
+        data = scribe_shape("whisper", lang, words)
+        _write(job["out"], data)
+        return {"out": job["out"], "words": sum(1 for x in data["words"] if x["type"] == "word")}
 
 
 class FasterWhisper(Engine):
     """Pure-Python whisper (CTranslate2). For sandboxes without Node (claude.ai): installed from PyPI on
-    first use. The model comes from Hugging Face; when that is blocked or fails, from the git mirror
-    `nhathm/nve-resources` (nve.resources, only github.com needed)."""
+    first use. Model: large-v3-turbo (Hugging Face, else the git mirror `nhathm/nve-resources`, only github.com
+    needed); on a machine under 3 GB, or when both fail, whisper-small (same two sources)."""
     id, capability = "faster-whisper", "transcribe"
 
     def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
@@ -143,10 +200,10 @@ class FasterWhisper(Engine):
     @staticmethod
     def _model_blocked(ctx: Ctx) -> str | None:
         """Why the model cannot be fetched (Hugging Face, else the git mirror), else None."""
-        if os.environ.get("NVE_WHISPER_MODEL") or resources.is_cached(MIRROR_ID):
+        if os.environ.get("NVE_WHISPER_MODEL") or any(resources.is_cached(r) for r in MIRROR_IDS):
             return None
         net = ctx.env.get("network") or {}
-        if net.get("huggingface.co") is False and not (_mirror() and net.get("github.com", True)):
+        if net.get("huggingface.co") is False and not (any(_mirror(r) for r in MIRROR_IDS) and net.get("github.com", True)):
             return "whisper model download blocked (huggingface.co, and no git mirror)"
         return None
 
@@ -185,25 +242,17 @@ class FasterWhisper(Engine):
                 from faster_whisper import WhisperModel
             except ImportError as e:
                 raise EngineError("missing_tool", "faster-whisper import failed after install") from e
-        audio = extract_audio(Path(job["src"]), Path(job["work"]) / f"{Path(job['out']).stem}.wav")
+        audio = extract_audio(Path(job["src"]), Path(job["work"]) / f"{Path(job['out']).stem}.wav", normalize=True)
         lang = job.get("language")
         model = self._load_model(WhisperModel, ctx)
         # Decode ourselves (16 kHz mono float32): faster_whisper.decode_audio breaks with newer PyAV
         # ("open() got an unexpected keyword argument 'metadata_errors'").
-        segs, info = model.transcribe(wav_float32(audio), language=lang, word_timestamps=True, vad_filter=False)
-        out, prev = [], None
-        for seg in segs:
-            for w in seg.words or []:
-                text = (w.word or "").strip()
-                if not text:
-                    continue
-                if prev is not None and w.start > prev:
-                    out.append({"type": "spacing", "text": " ", "start": round(prev, 3), "end": round(w.start, 3)})
-                out.append({"type": "word", "text": text, "start": round(w.start, 3), "end": round(w.end, 3)})
-                prev = w.end
-        Path(job["out"]).write_text(json.dumps({"engine": "faster-whisper", "language_code": lang or info.language,
-                                                "words": out}, ensure_ascii=False, indent=1))
-        return {"out": job["out"], "words": sum(1 for x in out if x["type"] == "word")}
+        segs, info = model.transcribe(wav_float32(audio), language=lang, word_timestamps=True, **DECODE)
+        words = [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+                 for seg in segs for w in (seg.words or []) if (w.word or "").strip()]
+        data = scribe_shape("faster-whisper", lang or info.language, words)
+        _write(job["out"], data)
+        return {"out": job["out"], "words": sum(1 for x in data["words"] if x["type"] == "word")}
 
 
     def _load_model(self, WhisperModel, ctx: Ctx):
@@ -211,6 +260,25 @@ class FasterWhisper(Engine):
         name = os.environ.get("NVE_WHISPER_MODEL")
         if name:
             return load(name)
+        net = ctx.env.get("network") or {}
+        hf = net.get("huggingface.co") is not False
+        if _ram_gb() >= MAIN_MODEL_MIN_RAM_GB:
+            # large-v3-turbo: a copy fetched earlier, else Hugging Face, else the git mirror (claude.ai Free
+            # reaches only github.com). Any failure leaves the small model below.
+            if resources.is_cached(MAIN_MIRROR_ID):
+                return load(str(resources.cache_dir(MAIN_MIRROR_ID)))
+            why = "Hugging Face blocked"
+            if hf:
+                try:
+                    return retry_once(lambda: load(MAIN_MODEL), f"whisper {MAIN_MODEL} download (Hugging Face)")
+                except Exception as e:  # noqa: BLE001  blocked, cut off or out of memory
+                    why = str(e)[:100]
+            if _mirror(MAIN_MIRROR_ID) and net.get("github.com", True) is not False:
+                try:
+                    return load(str(resources.fetch(MAIN_MIRROR_ID)))
+                except Exception as e:  # noqa: BLE001
+                    why = str(e)[:100]
+            log(f"whisper {MAIN_MODEL} unavailable ({why}); using the small model (less accurate on noisy Vietnamese)")
         if resources.is_cached(MIRROR_ID):
             return load(str(resources.cache_dir(MIRROR_ID)))
         mirror = _mirror()
@@ -231,12 +299,45 @@ class FasterWhisper(Engine):
         return load(str(d))
 
 
+# Decoding settings (docs/notes/transcribe-vi-eval.md): VAD keeps whisper off stretches with no voice,
+# where it otherwise writes YouTube outros; no conditioning on the previous text stops one made-up sentence
+# from repeating through the clip.
+DECODE = {"vad_filter": True, "vad_parameters": {"threshold": 0.35, "min_silence_duration_ms": 700, "speech_pad_ms": 300},
+          "condition_on_previous_text": False}
+
+# large-v3-turbo (MIT, 1.6 GB from Hugging Face or 814 MB int8 from the git mirror, ~1.5 GB RAM): on noisy real
+# Vietnamese clips it misses about 4 % of the words where small misses 45-49 % (docs/notes/transcribe-vi-eval.md).
+# small stays the fallback for small machines.
+MAIN_MODEL = "large-v3-turbo"
+# Peak memory measured while transcribing with large-v3-turbo int8: 1.56 GB. The claude.ai sandbox has 3.9 GB
+# (1 CPU, no swap), so the bar sits below 4 GB.
+MAIN_MODEL_MIN_RAM_GB = 3
+
+
+def _ram_gb() -> float:
+    """Memory this process may use: the machine's, or a container's cgroup limit when lower (claude.ai)."""
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return 0.0
+    for f in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            limit = Path(f).read_text().strip()
+        except OSError:
+            continue
+        if limit.isdigit():
+            total = min(total, int(limit))
+    return total / 2**30
+
+
+MAIN_MIRROR_ID = "whisper-large-v3-turbo"   # CTranslate2 int8 build of large-v3-turbo on the git mirror (814 MB)
 MIRROR_ID = "whisper-small"   # CTranslate2 int8 build of whisper-small, same model as load("small")
+MIRROR_IDS = (MAIN_MIRROR_ID, MIRROR_ID)
 
 
-def _mirror() -> bool:
-    """The git mirror can serve the model (listed in <install>/resources.json)."""
-    return MIRROR_ID in resources.catalog()
+def _mirror(rid: str = MIRROR_ID) -> bool:
+    """The git mirror can serve that model (listed in <install>/resources.json)."""
+    return rid in resources.catalog()
 
 
 def wav_float32(path: Path):

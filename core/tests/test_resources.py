@@ -49,7 +49,7 @@ def test_faster_whisper_uses_git_mirror_when_hugging_face_is_blocked(monkeypatch
     assert blocked({"huggingface.co": True}) is None
     assert blocked({"huggingface.co": False, "github.com": True}) is None          # mirror serves it
     assert "blocked" in blocked({"huggingface.co": False, "github.com": False})
-    monkeypatch.setattr(T, "_mirror", lambda: False)
+    monkeypatch.setattr(T, "_mirror", lambda rid=None: False)
     assert "blocked" in blocked({"huggingface.co": False, "github.com": True})
 
 

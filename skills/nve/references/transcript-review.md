@@ -28,5 +28,17 @@ edges out of them, so cuts and caption timing stay right. You only fix the text.
 4. `nve transcript check <p>` applies them, reports any fix that did not match, and refreshes the
    storyboard if there is one. `storyboard.md` lists every correction so the user sees them at G1.
 
+## Made-up sentences and empty transcripts
+
+On noise, music or a clip with no one talking (B-roll, a sports court, a meeting filmed from afar) whisper
+writes sentences nobody said, usually a YouTube outro: "Hãy subscribe cho kênh … để không bỏ lỡ những video
+hấp dẫn", "Cảm ơn các bạn đã theo dõi". nve drops the known ones itself (listed under `dropped` in the
+transcript JSON). If the words left still do not fit what the clip shows, delete them (`"to": ""`) rather
+than polishing them, and say so at G1.
+
+When ingest returns `hint_transcript` / `transcript_missing`, there is no transcript for that clip: do not
+run S1b on it, do not write one yourself and do not run engines by hand. Tell the user in one line what the
+hint says (cuts on pauses only, no captions for that clip; an ElevenLabs key fixes noisy or quiet speech).
+
 Unsure about a word (a name, a brand)? Keep it and ask the user at G1 instead of guessing. Brand names that
 recur go into the storyboard's `text_fixes` instead.
