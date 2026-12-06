@@ -31,8 +31,11 @@ def _write(out: str, data: dict) -> None:
 
 
 def extract_audio(src: Path, dst: Path, normalize: bool = False) -> Path:
+    """The clip's sound for a transcript engine. Sample 0 is the container's start, not the first audio sample:
+    phone clips often start their audio a little late (0.027 s on an iPhone .MOV), and without the padding every
+    word time would come out that much early against the picture and the cut's `-ss` (as `denoise.read_audio`)."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    af = ["-af", WHISPER_AF] if normalize else []
+    af = ["-af", ",".join(["aresample=async=1:first_pts=0", *([WHISPER_AF] if normalize else [])])]
     run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", *af, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
     return dst
 

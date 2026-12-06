@@ -444,10 +444,13 @@ class Ass(Engine):
         if plan["stamps"] and any(s.get("emoji") for s in plan["stamps"]):
             ctx.notes.append("compose.ass: animated emoji are not supported in this engine and were left out")
         (work / "subs.ass").write_text(build_ass(plan), encoding="utf-8")
-        shutil.copy2(plan["video"], work / "cut.mp4")
+        encode.link_or_copy(Path(plan["video"]), work / "cut.mp4")
 
         inputs = ["-i", "cut.mp4"]
-        vchain, cur, n = [], "[0:v]", 1
+        # The cut is frame-exact by design (n frames per range): time it by frame number. A timestamp slip at a
+        # join (seen once on ffmpeg 9.0.2, a still range first then phone clips) otherwise makes every overlay take
+        # its previous frame from that join on: a repeated frame and the picture one frame late.
+        vchain, cur, n = [f"[0:v]setpts=N/{plan['fps']}/TB[base]"], "[base]", 1
         if plan.get("person"):  # green screen: background layers + keyed person instead of the cut picture
             from nve.background import XFADE, prepare_video
             from nve.background import png as bg_png
@@ -528,7 +531,7 @@ class Ass(Engine):
             achain.append(f"[{n}:a]atrim=0:{d:.3f},aformat=channel_layouts=stereo,adelay={ms}|{ms},volume={x['volume']}[{x['id']}]")
             mix.append(f"[{x['id']}]")
             n += 1
-        achain.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000[aout]")
+        achain.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,asetpts=N/SR/TB[aout]")
         fc = ";".join(vchain + achain)
         out = Path(job["out"]).resolve() if not job.get("snapshot_at") else work / "preview.mp4"
         vcodec = ["-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-pix_fmt", "yuv420p", *encode.BT709] if job.get("snapshot_at") else encode.FINAL

@@ -2,6 +2,23 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.15 — 2026-12-06
+- ASS engine: overlays (frames, cards, stamps) can no longer slip one frame behind the picture from a cut join on
+  (a repeated frame, then the picture 33 ms late; seen on ffmpeg 9.0.2 with a still image as the first range).
+- No more jumps in the sound's timestamps after levelling (ffmpeg 9.0.x left a 43 ms jump near the end of a
+  3-minute render on the ASS engine). If one still reaches the last step, the render says so.
+- Phone clips with a variable frame rate get a 30 fps video (a 20 fps average used to pick 24).
+- An overlay with `"sfx": false` plays no sound, its block's default whoosh included; `media.frame` with
+  `"radius": 0` has square corners.
+- The ASS engine links the cut instead of copying it, and a render without a cover removes the previous cover's
+  work files (together about 1.1 GB on a 3-minute video).
+- Word times line up with the picture on clips whose sound starts a little after the picture (0.027 s on an
+  iPhone .MOV, more on some phones): the transcript used to come out that much early, so cuts and captions did.
+- Smooth slow motion on phone footage with a variable frame rate: the picture ran ahead of the sound by about
+  90 ms on average (up to 200 ms); it now follows the source clock like other cuts.
+- The plan check flags cut ranges shorter than 0.3 s: slivers left when a range is split (a stutter such as
+  "không… không biết", or a flash of picture).
+
 ## 1.0.14 — 2026-12-06
 - Every video handed over is made by `nve render`. A channel template or "DNA" is rules for the storyboard (user
   template, blocks, brand kit); scripts only make material it uses. Claude no longer assembles the final with

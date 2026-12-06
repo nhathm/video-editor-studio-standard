@@ -9,6 +9,8 @@ otherwise it falls back to re-encoding the whole video once more.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 from nve.util import log, run
@@ -187,6 +189,16 @@ def audio_gaps(path: Path, tolerance: float = 0.03) -> list[tuple[float, float]]
             gaps.append((round(prev + step, 3), round(pts - prev - step, 3)))
         prev = pts
     return gaps
+
+
+def link_or_copy(src: Path, dst: Path) -> None:
+    """`dst` as a hard link to `src` (no second copy of a cut of hundreds of MB), else a copy (another volume, or a
+    file system without hard links)."""
+    dst.unlink(missing_ok=True)
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
 
 
 def frames(path: Path) -> int:

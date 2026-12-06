@@ -357,7 +357,7 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
                 aw, ah = (float(x) for x in str(p.get("aspect") or "4:3").split(":"))
             except ValueError:
                 aw, ah = 4.0, 3.0
-            item.update({"w": fw, "h": int(fw * ah / aw) // 2 * 2, "radius": int(W * float(p.get("radius") or 0.045)),
+            item.update({"w": fw, "h": int(fw * ah / aw) // 2 * 2, "radius": int(W * float(0.045 if p.get("radius") is None else p["radius"])),
                          "in": float(p.get("in") or 0)})
             plan["frames"].append(item)
         elif blk["id"].endswith("media.wall"):
@@ -369,6 +369,8 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
             plan["walls"].append(item)
         else:
             plan["warnings"].append(f"block {blk['id']} has no renderer yet; skipped")
+            continue
+        if ov.get("sfx") is False:   # the user turned this overlay's sounds off (the block's defaults too)
             continue
         for d in blk.get("default_sfx", []):
             if d.get("if") == "emoji" and not item.get("emoji"):

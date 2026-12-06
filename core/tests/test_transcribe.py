@@ -145,3 +145,25 @@ def test_elevenlabs_is_offered_only_where_it_can_be_reached():
     free = stages._better_transcripts(Ctx(env={"network": {"api.elevenlabs.io": False}}, workspace=None))
     assert "nve connect elevenlabs" in desktop
     assert "nve connect elevenlabs" not in free and "do not suggest" in free and "paste" in free
+
+
+def test_transcript_audio_keeps_the_clip_clock(tmp_path):
+    # audio starting 0.3 s after the picture (phones: 0.027 s): a beep at clip time 1.0 s must be at 1.0 s in the
+    # transcript audio, or every word time comes out early against the cut
+    import wave
+    import numpy as np
+    from nve.engines.transcribe import extract_audio
+    sr, off = 48000, 0.3
+    t = np.arange(4 * sr) / sr + off
+    pcm = (0.5 * ((t >= 1.0) & (t < 1.2)) * np.sin(2 * np.pi * 1000 * t) * 32767).astype("<i2")
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(sr), w.writeframes(pcm.tobytes())
+    ff = lambda *a: subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *map(str, a)], check=True)  # noqa: E731
+    ff("-f", "lavfi", "-i", "color=black:s=160x320:r=30:d=4.5", "-c:v", "libx264", tmp_path / "v.mp4")
+    ff("-i", tmp_path / "v.mp4", "-itsoffset", off, "-i", tmp_path / "a.wav", "-map", "0:v", "-map", "1:a",
+       "-c:v", "copy", "-c:a", "pcm_s16le", tmp_path / "src.mov")
+    for normalize in (False, True):
+        out = extract_audio(tmp_path / "src.mov", tmp_path / f"x{normalize}.wav", normalize=normalize)
+        with wave.open(str(out)) as w:
+            x, r = np.frombuffer(w.readframes(w.getnframes()), "<i2"), w.getframerate()
+        assert abs(np.argmax(np.abs(x) > 0.3 * np.abs(x).max()) / r - 1.0) < 0.01

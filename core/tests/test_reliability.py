@@ -266,6 +266,7 @@ def test_guides_lists_first_lines(tmp_path):
 def test_output_fps_follows_the_source():
     from nve.stages import output_fps
     assert [output_fps(f) for f in (23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120, 0)] == [24, 24, 25, 30, 30, 25, 30, 30, 30, 30]
+    assert output_fps(20.2, vfr=True) == 30 and output_fps(24, vfr=True) == 30   # phone VFR: a 30 fps clip with drops
     from nve.paths import INSTALL_ROOT
     for t in (INSTALL_ROOT / "templates" / "core").glob("*/template.json"):
         assert "fps" not in json.loads(t.read_text()).get("defaults", {}).get("output", {}), t

@@ -58,10 +58,6 @@ class FfmpegCut(Engine):
             elif s.get("hold"):   # freeze frame (ADR 057): the frame at `in`, repeated
                 inp = ["-ss", f"{s['in']:.3f}", "-t", "0.5", "-i", s["path"]]
                 vf = f"{pre}trim=end_frame=1,setpts=PTS-STARTPTS,{fit},loop=loop={n}:size=1:start=0,setpts=N/{FPS}/TB"
-            elif s.get("smooth") and sp < 1:   # motion-interpolated slow motion instead of repeated frames
-                inp = ["-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"]]
-                vf = (f"{pre}setpts=PTS-STARTPTS,{fit},minterpolate=fps={FPS / sp:.4f}:mi_mode=mci:mc_mode=aobmc:"
-                      f"me_mode=bidir:vsbmc=1,setpts=PTS/{sp:.5f},fps={FPS}")
             else:
                 # Seek a little before `in` and keep the input clock: PTS-STARTPTS would put the first frame *after*
                 # `in` at 0, and on variable-frame-rate phone footage (gaps of 50-150 ms) the whole segment's
@@ -69,7 +65,11 @@ class FfmpegCut(Engine):
                 ss = max(0.0, s["in"] - 0.5)
                 lead = s["in"] - ss
                 inp = ["-ss", f"{ss:.3f}", "-t", f"{lead + src_d + 0.15:.3f}", "-i", s["path"]]
-                vf = f"{pre}setpts=(PTS-{lead:.4f}/TB)/{sp:.5f},fps={FPS}:start_time=0,{fit}"
+                if s.get("smooth") and sp < 1:   # motion-interpolated slow motion instead of repeated frames
+                    vf = (f"{pre}setpts=PTS-{lead:.4f}/TB,{fit},minterpolate=fps={FPS / sp:.4f}:mi_mode=mci:"
+                          f"mc_mode=aobmc:me_mode=bidir:vsbmc=1,setpts=PTS/{sp:.5f},fps={FPS}:start_time=0")
+                else:
+                    vf = f"{pre}setpts=(PTS-{lead:.4f}/TB)/{sp:.5f},fps={FPS}:start_time=0,{fit}"
             enc = [*codec, "-r", str(FPS)]
             fx = s.get("fx") or []
             ffx = effects.ffmpeg_chain(fx, FPS)          # filter effects run in ffmpeg, after the colour look

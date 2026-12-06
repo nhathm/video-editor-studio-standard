@@ -40,6 +40,9 @@ def validate(sb: dict) -> list[str]:
     return errors
 
 
+MIN_RANGE_S = 0.3   # shorter kept ranges are cut leftovers (one syllable is ~0.15-0.25 s)
+
+
 def lint(sb: dict, duration: float) -> list[str]:
     """Editorial checks that are not errors: hook too long to read, text under the app's buttons, transitions
     that cannot be done as asked."""
@@ -66,6 +69,16 @@ def lint(sb: dict, duration: float) -> list[str]:
     for i, a in enumerate(sb["tracks"].get("audio", [])):
         if a.get("kind") == "voice" and not a.get("transcript"):
             out.append(f"tracks/audio/{i}: voice clip without a transcript: it gets no captions")
+    kinds = {x.get("id"): x.get("kind") for x in sb.get("sources", [])}
+    for i, r in enumerate(sb["tracks"].get("video", [])):
+        # a sliver left by splitting a range (e.g. cutting out a restart by hand): a stutter ("không… không
+        # biết") or a flash of picture, never meant
+        if r.get("hold") or kinds.get(r.get("src")) == "image" or "in" not in r or "out" not in r:
+            continue
+        d = (r["out"] - r["in"]) / float(r.get("speed", o.get("speed", 1.0)))
+        if d < MIN_RANGE_S:
+            out.append(f"tracks/video/{i}: only {d:.2f}s long ({r['in']}-{r['out']}): a sliver left by a cut, heard "
+                       "as a stutter or seen as a flash; drop it or join it to the range next to it")
     if sb["tracks"]["video"]:
         out += transitions.resolve(sb, segments(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]))[1]
     from nve import background, effects

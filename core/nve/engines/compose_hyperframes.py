@@ -65,10 +65,7 @@ def write_project(plan: dict, motion: Path) -> None:
     cut = A / "cut.mp4"
     if cut.exists() or cut.is_symlink():
         cut.unlink()
-    try:   # a hard link, not a second copy of the cut on disk (hundreds of MB for a few minutes of video)
-        os.link(plan["video"], cut)
-    except OSError:   # another volume, or a file system without hard links
-        shutil.copy2(plan["video"], cut)
+    encode.link_or_copy(Path(plan["video"]), cut)
 
     # ── graphics: walls (under everything), cards, stamps ──
     Hh, J, LOT = [], [], {}
@@ -439,7 +436,7 @@ def level_audio(video: Path, target: float = -14.0) -> None:
         return
     tmp = video.with_name(video.stem + ".level" + video.suffix)
     run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-c:v", "copy", "-af",
-         f"loudnorm=I={target}:TP=-1.5:LRA=11,aresample=48000", "-c:a", "aac", "-b:a", "192k",
+         f"loudnorm=I={target}:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB", "-c:a", "aac", "-b:a", "192k",
          "-movflags", "+faststart", str(tmp)])
     os.replace(tmp, video)
 

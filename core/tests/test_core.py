@@ -633,6 +633,12 @@ def test_plan_has_hook_frame_transitions_and_their_sfx(tmp_path):
     from nve import assetlib
     concepts = {assetlib.lookup(f"sfx/{Path(x['path']).stem}")[2].get("concept") for x in plan["sfx"]}
     assert {"whoosh", "pop"} <= concepts                                       # block and transition cues (ADR 055)
+    # radius 0 is square corners (not "unset"); "sfx": false drops the block's default whoosh
+    sb["tracks"]["overlay"][1]["props"]["radius"] = 0
+    sb["tracks"]["overlay"][1]["sfx"] = False
+    quiet = compose_plan.build(sb, words, tmp_path / "cut.mp4", 10.0, tmp_path, None)
+    assert quiet["frames"][0]["radius"] == 0
+    assert len(quiet["sfx"]) == len(plan["sfx"]) - 1
     ass = build_ass(plan)
     assert "\\p1" in ass and "\\clip(" in ass and "\\h" in ass                  # word box + hook marker + spacing
 
@@ -723,3 +729,14 @@ def test_guard_keeps_renders_to_nve_render():
     ws = "/Users/a/Video Editor"   # relative paths count only inside an nve project
     assert _hook({"tool_name": "Bash", "cwd": f"{ws}/{P}", "tool_input": {"command": "ffmpeg -i a.mp4 renders/v.mp4"}}) == 2
     assert _hook({"tool_name": "Bash", "cwd": "/Users/a/site", "tool_input": {"command": "ffmpeg -i a.mp4 renders/v.mp4"}}) == 0
+
+
+def test_lint_flags_slivers_left_by_cuts():
+    # from a real project: hand-cut restarts left 0.14 s ("không") and 0.11 s ranges in the video track
+    sb = {"output": {"width": 1080, "height": 1920, "fps": 30, "speed": 1.0}, "style": {},
+          "sources": [{"id": "a", "kind": "video"}, {"id": "p", "kind": "image"}],
+          "tracks": {"video": [{"src": "a", "in": 135.0, "out": 144.24}, {"src": "a", "in": 144.6, "out": 144.739},
+                               {"src": "a", "in": 147.459, "out": 151.7}, {"src": "a", "in": 160.0, "out": 160.0, "hold": 1.0},
+                               {"src": "p", "in": 0, "out": 0.2}], "overlay": [], "audio": []}}
+    out = [x for x in SB.lint(sb, 200) if x.startswith("tracks/video/")]
+    assert len(out) == 1 and out[0].startswith("tracks/video/1: only 0.14s")

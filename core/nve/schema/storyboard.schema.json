@@ -244,7 +244,8 @@
                 "type": "object"
               },
               "sfx": {
-                "type": "array"
+                "type": ["array", "boolean"],
+                "description": "extra sounds for this overlay; false = no sound at all, the block's defaults included"
               },
               "note": {
                 "type": "string"

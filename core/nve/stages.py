@@ -349,10 +349,11 @@ def analyze_shots(prj: Project, threshold: float = 0.3) -> dict:
 
 
 # ───────────────────────── S3 plan ─────────────────────────
-def output_fps(src: float) -> int:
+def output_fps(src: float, vfr: bool = False) -> int:
     """The source's frame rate family (audit A-05): 23.976/24 -> 24, 25 -> 25, 29.97/30 -> 30; 48/50/60 -> half
-    (short-form apps play 30 at most). Unknown -> 30."""
-    if not src or src <= 0:
+    (short-form apps play 30 at most). Unknown -> 30. A phone's variable frame rate averages low (20 fps in dim
+    light) but it is a 30 fps clip that dropped frames -> 30."""
+    if vfr or not src or src <= 0:
         return 30
     while src > 31:
         src /= 2
@@ -374,7 +375,7 @@ def plan_draft(prj: Project, ctx: Ctx, template_id: str | None = None, strategy:
     o = {**d.get("output", {})}
     first_vid = next((x for x in ing["sources"] if x["kind"] == "video"), None)
     if not o.get("fps"):
-        o["fps"] = output_fps(first_vid["fps"]) if first_vid else 30
+        o["fps"] = output_fps(first_vid["fps"], bool(first_vid.get("vfr"))) if first_vid else 30
     sources = [{"id": x["id"], "path": x["rel"], "kind": x["kind"], **({"transcript": x["transcript"]} if x.get("transcript") else {}),
                 **({"denoise": "reduce"} if (x.get("noise") or {}).get("noisy") else {})}
                for x in ing["sources"] if x["kind"] in ("video", "image")]
@@ -845,6 +846,8 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
               **({"denoise": c["denoise"]} if c.get("denoise") else {}),
               "warnings": plan["warnings"], "notes": list(ctx.notes)}
     cj = make_cover(prj, ctx, plan, sb, prj.p("renders", f"{name}_cover.jpg"), "work/cover")
+    if not cj:   # a cover from an earlier version is not needed any more (a copy of the cut, hundreds of MB)
+        shutil.rmtree(prj.p("work", "cover"), ignore_errors=True)
     if cj:
         result["cover"] = str(cj)
         if body != out:
@@ -854,6 +857,10 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
     if body != out and out.exists():
         body.unlink(missing_ok=True)
     from nve import encode
+    holes = encode.audio_gaps(out)
+    if holes:   # brand fills them; in nve's own render they are a bug worth seeing, not hiding
+        result["warnings"].append("audio timestamps jumped at " + ", ".join(f"{a}s (+{g}s)" for a, g in holes[:3])
+                                  + "; filled with silence, the sound after it may be late by that much")
     result["colour_fix"] = encode.brand(out)   # "ok" | "untagged" (labelled) | "convert" (re-encoded)
     if phone:
         ph = prj.p("renders", f"{name}_phone.mp4")
