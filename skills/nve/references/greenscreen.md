@@ -33,6 +33,9 @@
 | `keyfill` (default) | opencv + Node ≥ 22 (HyperFrames `remove-background`, a local AI model downloaded on first use) | AI matte as garbage mask, fine hair edges, holes in dark clothes filled, phone screens kept solid |
 | `greenkey` (fallback) | numpy only | hard green key + despill; everything above the screen is cut away, but other non-green set pieces at the sides can remain; may show small holes in green-reflecting dark clothes |
 
+Some editions put a better keyer before `keyfill` (`nve engines` lists the chain; `nve guides` has its
+guide). The render result's `key_engine` says which one ran.
+
 The key runs on the cut (after grade and flip), so the preview is slower for green-screen projects (the AI
 matte runs at half resolution for the preview, full resolution for the final). Tell the user. If the
 fallback was used, the render `notes` say so: pass it on in one line.

@@ -84,6 +84,26 @@
       "model.bin": "ca732cb1379efc49417d028465f543d83a39de2c61f3027678de103dc404ce73"
     }
   },
+  "dpdfnet8-48khz-hr": {
+    "version": "v1",
+    "repo": "https://github.com/nhathm/nve-resources.git",
+    "path": "dpdfnet8-48khz-hr/v1",
+    "size_mb": 15,
+    "license": "Apache-2.0 (Ceva DPDFNet, huggingface.co/Ceva-IP/DPDFNet @ dd6818d)",
+    "files": {
+      "dpdfnet8_48khz_hr.onnx": "7b3afbb260a08fe9af3d16e3bda992971be1e7e951d1dee7c2d235f5c43f5631"
+    }
+  },
+  "dpdfnet2-48khz-hr": {
+    "version": "v1",
+    "repo": "https://github.com/nhathm/nve-resources.git",
+    "path": "dpdfnet2-48khz-hr/v1",
+    "size_mb": 11,
+    "license": "Apache-2.0 (Ceva DPDFNet, huggingface.co/Ceva-IP/DPDFNet @ dd6818d)",
+    "files": {
+      "dpdfnet2_48khz_hr.onnx": "7f0575a5cec0ba4ffd8f8bd657e06d007e4ccdd955d76faab922b9d3291dc14b"
+    }
+  },
   "assets-free": {
     "kind": "assets",
     "repo": "https://github.com/nhathm/nve-resources.git",

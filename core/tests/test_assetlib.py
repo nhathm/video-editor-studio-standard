@@ -213,3 +213,13 @@ def test_pick_sfx_prefers_the_pro_library(asset_repo, as_pro):
     assert [a["id"] for a in assetlib.sfx_candidates({"cue": "text-in", "concept": "pop"})] == ["sfx/pop-pro"]
     assert [a["id"] for a in assetlib.sfx_candidates({"cue": "impact"})] == ["sfx/boom-1"]   # Pro has none: public
     assert [a["id"] for a in assetlib.sfx_candidates({"cue": "text-in"}, banned={"pop-pro"})] == ["sfx/pop-a"]
+
+
+def test_sfx_catalog_entries_share_one_set_of_fields(tmp_path):
+    # a workspace sound that is in no catalog used to come back without concept/duration/intensity (KeyError in scripts)
+    (tmp_path / "library" / "sfx").mkdir(parents=True)
+    (tmp_path / "library" / "sfx" / "my-boing.wav").write_bytes(b"")
+    entries = assets.sfx_catalog(tmp_path)
+    loose = next(e for e in entries if e["ref"] == "lib:sfx/my-boing")
+    assert loose["concept"] is None and loose["duration"] is None and loose["intensity"] is None
+    assert len({tuple(sorted(e)) for e in entries}) == 1

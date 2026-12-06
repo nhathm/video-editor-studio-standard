@@ -16,7 +16,9 @@ def sb_with(video, style=None):
             "sources": [{"id": "a", "path": "a.mp4"}], "tracks": {"video": video}}
 
 
-def test_catalog_lists_every_effect_with_params():
+def test_catalog_lists_every_effect_with_params(monkeypatch):
+    from nve import edition
+    monkeypatch.setattr(edition, "has", lambda f: True)   # layer effects are scene_fx (Pro / Premium)
     cat = {e["id"]: e for e in effects.catalog()}
     assert set(cat) == set(effects.EFFECTS)
     assert cat["tint"]["params"]["mode"]["choices"] == list(effects.BLEND_MODES)

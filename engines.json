@@ -10,8 +10,17 @@
       "ffmpeg"
     ],
     "key": [
+      "ibk",
       "keyfill",
-      "greenkey"
+      "greenkey",
+      "matanyone2",
+      "vision",
+      "hfmatte"
+    ],
+    "denoise": [
+      "dpdfnet8",
+      "dpdfnet2",
+      "rnnoise"
     ],
     "compose": [
       "hyperframes",

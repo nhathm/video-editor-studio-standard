@@ -30,14 +30,14 @@ CUT_FX = {
               "sfx": [{"cue": "impact", "concept": "boom", "intensity": 3, "at": 0.12, "volume": 0.2, "max": 0.7}]},
 }
 XFADE = {
-    "crossfade": {"xfade": "fade", "duration": 0.5, "fallback": "flash", "label": {"vi": "Mờ chồng", "en": "Crossfade"}, "sfx": []},
+    "crossfade": {"xfade": "fade", "duration": 0.5, "fallback": "flash", "label": {"vi": "Crossfade", "en": "Crossfade"}, "sfx": []},
     "slide-left": {"xfade": "slideleft", "duration": 0.4, "fallback": "whip", "label": {"vi": "Trượt ngang", "en": "Slide left"},
                    "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.3}]},
     "slide-up": {"xfade": "slideup", "duration": 0.4, "fallback": "whip", "label": {"vi": "Trượt lên", "en": "Slide up"},
                  "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.3}]},
     "zoom-in": {"xfade": "zoomin", "duration": 0.5, "fallback": "zoom-punch", "label": {"vi": "Zoom vào", "en": "Zoom in"},
                 "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.11, "volume": 0.3}]},
-    "wipe": {"xfade": "wipeleft", "duration": 0.4, "fallback": "whip", "label": {"vi": "Gạt ngang", "en": "Wipe"},
+    "wipe": {"xfade": "wipeleft", "duration": 0.4, "fallback": "whip", "label": {"vi": "Wipe", "en": "Wipe"},
              "sfx": [{"cue": "transition", "concept": "whoosh", "intensity": 2, "at": -0.06, "volume": 0.25}]},
     "circle": {"xfade": "circleopen", "duration": 0.5, "fallback": "flash", "label": {"vi": "Mở tròn", "en": "Circle open"},
                "sfx": [{"cue": "reveal", "concept": "sparkle", "max_len": 1.0, "at": -0.09, "volume": 0.25}]},

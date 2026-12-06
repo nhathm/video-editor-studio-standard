@@ -6,7 +6,7 @@
   "cut_strategy": "visual",
   "cut": {"shot_min": 1.2, "shot_max": 3.0},
   "defaults": {
-    "output": {"aspect": "9:16", "width": 1080, "height": 1920, "fps": 30, "speed": 1.0, "platform": "tiktok"},
+    "output": {"aspect": "9:16", "width": 1080, "height": 1920, "speed": 1.0, "platform": "tiktok"},
     "style": {
       "look": "trong-tro",
       "skin": false,

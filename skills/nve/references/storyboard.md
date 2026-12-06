@@ -22,7 +22,8 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
                 "phrases": ["Nghiện trà sữa", "mà sợ tăng cân", "sợ vòng hai to"]},  // caption lines = whole ideas
     "transition": "none"               // default for every change of source: a name, "random" or "none"
   },
-  "sources": [{"id": "a", "path": "source/IMG_2701.MOV", "kind": "video", "transcript": "analysis/transcripts/a.json"}],
+  "sources": [{"id": "a", "path": "source/IMG_2701.MOV", "kind": "video", "transcript": "analysis/transcripts/a.json",
+               "denoise": "reduce"}],      // background noise: reduce (set by plan draft on noisy clips) / remove / off
   "tracks": {
     "video": [                          // SOURCE times, in playback order; a source may appear many times
       {"src": "a", "in": 0.98, "out": 6.12, "note": "hook"},
@@ -54,6 +55,11 @@ OUTPUT time, after cuts, filler removal, speed and `text_fixes`).
   "gates": {"plan": null, "preview": null, "final": null}  // set only via `nve approve`
 }
 ```
+
+`sources[].denoise` cleans a clip's own sound (ADR 062): `reduce` = clear voice, background about 18 dB quieter
+(plan draft sets it when ingest measured noise: say so in one line, never ask), `remove` = background out (offer it
+when music goes over a noisy clip), `off` or absent = original sound. The first cut with it takes about the clip's
+length on claude.ai (cached after that).
 
 A video range with `"mute": true` loses its sound **and its captions** (e.g. a sentence redone as a voice-over
 that plays over it).

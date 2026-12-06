@@ -146,7 +146,14 @@ def brand(path: Path, audio_bitrate: str = "192k") -> str:
         vcodec = ["-c:v", "copy", *(["-bsf:v", ",".join(bsf)] if bsf else []),
                   *(BT709 if verdict == "untagged" else [])]
     tmp = path.with_name(path.stem + ".brand" + path.suffix)
-    r = run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", *vcodec,
+    # The audio is re-encoded here anyway: fill any hole in its timestamps with silence on the way. A file with a
+    # hole plays in sync in VLC (it follows timestamps) but early in QuickTime and on phones (they play the AAC
+    # frames back to back), e.g. after a cover joined by a hand-made template.
+    gaps = audio_gaps(path)
+    if gaps:
+        log(f"{path.name}: audio timestamps jump at {', '.join(f'{a:.2f}s (+{g:.3f}s)' for a, g in gaps[:3])}; filling with silence")
+    afix = ["-af", "aresample=async=1:min_hard_comp=0.01:first_pts=0"] if (probe(path).get("audio") or {}) else []
+    r = run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", *vcodec, *afix,
              "-c:a", "aac", "-b:a", audio_bitrate, "-flags:a", "+bitexact", "-fflags", "+bitexact",
              "-map_metadata", "-1", "-map_chapters", "-1",
              "-metadata", f"comment=Made with nve {__version__}", "-metadata", "creation_time=now",
@@ -158,6 +165,28 @@ def brand(path: Path, audio_bitrate: str = "192k") -> str:
         log(f"could not rewrite {path.name}; kept the original")
         tmp.unlink(missing_ok=True)
     return verdict
+
+
+def audio_gaps(path: Path, tolerance: float = 0.03) -> list[tuple[float, float]]:
+    """Holes in the first audio stream, as (at, length) in seconds: places where an AAC packet does not start one
+    frame (1024 samples) after the one before. MP4 often books the hole as a long duration on the packet before
+    it, so packet durations are not trusted. Players disagree on such holes (see `brand`)."""
+    a = probe(path).get("audio") or {}
+    if a.get("codec_name") != "aac":
+        return []
+    step = 1024 / float(a.get("sample_rate") or 48000)
+    r = run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "packet=pts_time",
+             "-of", "csv=p=0", str(path)], check=False)
+    gaps, prev = [], None
+    for line in (r.stdout or "").splitlines():
+        try:
+            pts = float(line.split(",")[0])
+        except ValueError:
+            continue
+        if prev is not None and pts - prev - step > tolerance:
+            gaps.append((round(prev + step, 3), round(pts - prev - step, 3)))
+        prev = pts
+    return gaps
 
 
 def frames(path: Path) -> int:

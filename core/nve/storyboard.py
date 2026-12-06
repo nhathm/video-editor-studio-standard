@@ -68,8 +68,9 @@ def lint(sb: dict, duration: float) -> list[str]:
             out.append(f"tracks/audio/{i}: voice clip without a transcript: it gets no captions")
     if sb["tracks"]["video"]:
         out += transitions.resolve(sb, segments(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]))[1]
-    from nve import effects
+    from nve import background, effects
     out += effects.check(sb)
+    out += background.check(sb)
     return out
 
 
@@ -152,8 +153,13 @@ def to_markdown(prj_path: Path, sb: dict, labels: dict | None = None) -> str:
             lines.append(f"| {_fmt(ov['start'])}–{_fmt(ov['end'])} | {ov['block']} | {str(content).replace('|', '/')} | "
                          f"{_said(words, ov['start'], ov['end'])[:60]} |")
     auds = sb["tracks"].get("audio", [])
-    if auds:
+    dn = [s for s in sb["sources"] if s.get("denoise") in ("reduce", "remove")]
+    if auds or dn:
         lines += ["", "## Sound", ""]
+    for s in dn:
+        what = "clear voice, background ~18 dB quieter" if s["denoise"] == "reduce" else "background removed"
+        lines.append(f"- background noise on {s['id']}: **{what}** (`denoise: {s['denoise']}`; `off` = original sound)")
+    if auds:
         for a in auds:
             when = f" at {_fmt(a['at'])}" if "at" in a else ""
             what = a.get("asset") or "cue " + "/".join(str(a[k]) for k in ("cue", "concept", "intensity") if a.get(k))
@@ -176,11 +182,81 @@ def to_markdown(prj_path: Path, sb: dict, labels: dict | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+HASH_KEY = "gate_hashes"   # gate -> content_hash() of the storyboard the user approved (ADR 061)
+
+
+def content_hash(sb: dict) -> str:
+    """A short hash of what the storyboard says about the video: everything but the gate bookkeeping."""
+    import hashlib
+    body = {k: v for k, v in sb.items() if k not in ("gates", HASH_KEY)}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
 def set_gate(sb: dict, gate: str, value: str | None) -> dict:
+    """Approve (value = timestamp) or reopen (None) a gate. Approving binds the gate to the storyboard as it is now;
+    approving a later gate also approves the earlier ones (the preview the user accepted shows this plan).
+    Reopening a gate reopens everything after it."""
     if gate not in GATES:
         raise NveError(f"Unknown gate '{gate}'. Gates: {', '.join(GATES)}")
-    sb.setdefault("gates", {})[gate] = value
-    if value is None:  # reopening a gate reopens everything after it
-        for g in GATES[GATES.index(gate) + 1:]:
-            sb["gates"][g] = None
+    gates, hashes = sb.setdefault("gates", {}), sb.setdefault(HASH_KEY, {})
+    idx = GATES.index(gate)
+    if value is None:
+        for g in GATES[idx:]:
+            gates[g] = None
+            hashes.pop(g, None)
+    else:
+        h = content_hash(sb)
+        for g in GATES[:idx + 1]:
+            gates[g] = gates.get(g) if g != gate and gates.get(g) else value
+            hashes[g] = h
     return sb
+
+
+def sync_gates(sb: dict) -> list[str]:
+    """Reopen every approved gate whose storyboard changed since it was approved. Returns the gates reopened.
+    Gates approved before 1.0.14 carry no hash: they are bound to the current content now, never reopened."""
+    gates, hashes = sb.get("gates") or {}, sb.setdefault(HASH_KEY, {})
+    h, reopened = content_hash(sb), []
+    for g in GATES:
+        if not gates.get(g):
+            hashes.pop(g, None)
+        elif g not in hashes:
+            hashes[g] = h
+        elif hashes[g] != h:
+            reopened = [x for x in GATES[GATES.index(g):] if gates.get(x)]
+            set_gate(sb, g, None)
+            break
+    return reopened
+
+
+def diff(a: dict, b: dict) -> list[dict]:
+    """What changed from storyboard a to b, as {path, from, to} (from/to absent when added/removed). Gate
+    bookkeeping is left out. Lists are compared item by item, so an inserted range shows as changes after it."""
+    out: list[dict] = []
+
+    def walk(x, y, path: str) -> None:
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in list(x) + [k for k in y if k not in x]:
+                if path == "" and k in ("gates", HASH_KEY):
+                    continue
+                p = f"{path}.{k}" if path else str(k)
+                if k not in y:
+                    out.append({"path": p, "from": x[k]})
+                elif k not in x:
+                    out.append({"path": p, "to": y[k]})
+                else:
+                    walk(x[k], y[k], p)
+        elif isinstance(x, list) and isinstance(y, list):
+            for i in range(max(len(x), len(y))):
+                p = f"{path}[{i}]"
+                if i >= len(y):
+                    out.append({"path": p, "from": x[i]})
+                elif i >= len(x):
+                    out.append({"path": p, "to": y[i]})
+                else:
+                    walk(x[i], y[i], p)
+        elif x != y:
+            out.append({"path": path, "from": x, "to": y})
+
+    walk(a, b, "")
+    return out

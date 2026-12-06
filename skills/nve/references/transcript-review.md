@@ -38,7 +38,11 @@ than polishing them, and say so at G1.
 
 When ingest returns `hint_transcript` / `transcript_missing`, there is no transcript for that clip: do not
 run S1b on it, do not write one yourself and do not run engines by hand. Tell the user in one line what the
-hint says (cuts on pauses only, no captions for that clip; an ElevenLabs key fixes noisy or quiet speech).
+hint says (cuts on pauses only, no captions for that clip; what it offers for better transcripts).
+
+Suggest ElevenLabs only as ingest's `hint_transcript` / `next` words it: when doctor finds `api.elevenlabs.io`
+blocked (claude.ai without the allowlist), never tell the user to add a key or a domain unless they say they are
+on Claude Pro or higher. The Free plan cannot add domains.
 
 Unsure about a word (a name, a brand)? Keep it and ask the user at G1 instead of guessing. Brand names that
 recur go into the storyboard's `text_fixes` instead.

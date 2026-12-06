@@ -1,10 +1,13 @@
 """Effect registry (ADR 057).
 
-Two kinds of effect, both named by id in the storyboard (`style.effects` for every range, `tracks.video[i].effects`
+Three kinds of effect, all named by id in the storyboard (`style.effects` for every range, `tracks.video[i].effects`
 for one range; `from` / `to` = seconds from the range's output start):
   filter   an ffmpeg filter fragment appended to the segment's -vf: grain, vignette, tint
   frame    a numpy/PIL function per frame in the cut engine's frame pipe: zoom, shake, flash, rgb-split,
            impact-frames, focus-lines, burst, sound-word, light-leak
+  layer    motion or mask of the keyed person over its background, done by the compose engine (the person moves
+           over the background, so it cannot be baked into the cut): bob, sway, drift, pulse, edge-fade.
+           Only in `style.person.effects`; `from` / `to` = output seconds.
 
 Sizes are fractions of the frame width, points are [x, y] in 0-1 of the output frame, so a half-size proxy looks
 the same. Random parts are seeded: the same storyboard renders the same frames.
@@ -50,10 +53,10 @@ EFFECTS: dict[str, dict] = {
     "light-leak": {"kind": "frame", "stage": "layer", "label": {"vi": "Lóa sáng (light leak)", "en": "Light leak"},
                    "params": {"color": ("color", "#FF8A3D", None, None), "strength": ("num", 0.5, 0, 1),
                               "side": ("choice:left|right|top|bottom", "left", None, None), "speed": ("num", 0.15, 0, 2)}},
-    "focus-lines": {"kind": "frame", "stage": "layer", "label": {"vi": "Đường tập trung", "en": "Focus lines"},
+    "focus-lines": {"kind": "frame", "stage": "layer", "label": {"vi": "Focus lines", "en": "Focus lines"},
                     "params": {"point": ("point", [0.5, 0.5], 0, 1), "inner": ("num", 0.39, 0.05, 1), "count": ("num", 56, 8, 200),
                                "opacity": ("num", 0.37, 0, 1), "color": ("color", "#FFFFFF", None, None)}},
-    "burst": {"kind": "frame", "stage": "layer", "label": {"vi": "Nổ sao", "en": "Star burst"},
+    "burst": {"kind": "frame", "stage": "layer", "label": {"vi": "Burst", "en": "Star burst"},
               "params": {"point": ("point", [0.5, 0.5], 0, 1), "size": ("num", 0.16, 0.02, 0.6),
                          "color": ("color", "#FFE23C", None, None), "outer": ("color", "#FF7814", None, None),
                          "grow": ("num", 0.17, 0.02, 2), "sparks": ("num", 18, 0, 80)}},
@@ -64,14 +67,28 @@ EFFECTS: dict[str, dict] = {
                               "font": ("font", "", None, None)}},
     "flash": {"kind": "frame", "stage": "top", "label": {"vi": "Chớp sáng", "en": "Flash"},
               "params": {"color": ("color", "#FFFFFF", None, None), "strength": ("num", 0.85, 0, 1)}},
+    # layer effects (keyed person): sizes are fractions of the frame height (bob) or width (drift)
+    "bob": {"kind": "layer", "stage": "motion", "label": {"vi": "Nhấp nhô lên xuống", "en": "Bob up and down"},
+            "params": {"amp": ("num", 0.03, 0, 0.2), "period": ("num", 4.5, 1, 20)}},
+    "sway": {"kind": "layer", "stage": "motion", "label": {"vi": "Lắc nhẹ", "en": "Sway"},
+             "params": {"deg": ("num", 2.0, 0, 20), "period": ("num", 4.5, 1, 20)}},
+    "drift": {"kind": "layer", "stage": "motion", "label": {"vi": "Trôi chậm", "en": "Drift"},
+              "params": {"dx": ("num", 0.05, -0.5, 0.5), "dy": ("num", 0.0, -0.5, 0.5)}},
+    "pulse": {"kind": "layer", "stage": "motion", "label": {"vi": "Phóng to thu nhỏ nhịp nhàng", "en": "Pulse"},
+              "params": {"amount": ("num", 0.03, 0, 0.3), "period": ("num", 3.0, 0.5, 20)}},
+    "edge-fade": {"kind": "layer", "stage": "mask", "label": {"vi": "Mờ dần một cạnh", "en": "Edge fade"},
+                  "params": {"side": ("choice:bottom|top|left|right", "bottom", None, None), "size": ("num", 0.16, 0.01, 0.5)}},
 }
 COMMON = ("id", "from", "to", "sfx", "note")
 
 
 def catalog() -> list[dict]:
     """What `nve effects` prints: id, kind, label, params with defaults and ranges."""
+    from nve import edition
     out = []
     for k, v in EFFECTS.items():
+        if v["kind"] == "layer" and not edition.has("scene_fx"):
+            continue
         ps = {}
         for name, (ty, dflt, lo, hi) in v["params"].items():
             d = {"type": ty.split(":")[0], "default": dflt}
@@ -115,14 +132,31 @@ def check_one(e, where: str) -> list[str]:
     return out
 
 
+def _kind(e) -> str | None:
+    return (EFFECTS.get(e.get("id")) or {}).get("kind") if isinstance(e, dict) else None
+
+
 def check(sb: dict) -> list[str]:
     """Storyboard warnings for effects and the time keys (hold, smooth)."""
     out = []
-    for j, e in enumerate((sb.get("style") or {}).get("effects") or []):
+    style = sb.get("style") or {}
+    for j, e in enumerate(style.get("effects") or []):
         out += check_one(e, f"style/effects/{j}")
+        if _kind(e) == "layer":
+            out.append(f"style/effects/{j}: '{e['id']}' moves the keyed person: put it in style/person/effects")
+    from nve import edition
+    if (style.get("person") or {}).get("effects") and not edition.has("scene_fx"):
+        out.append("style/person/effects: person motion is not available in this edition; do not offer it to the "
+                   "user. Left out.")
+    for j, e in enumerate((style.get("person") or {}).get("effects") or []):
+        out += check_one(e, f"style/person/effects/{j}")
+        if _kind(e) not in (None, "layer"):
+            out.append(f"style/person/effects/{j}: '{e['id']}' works on the whole picture: put it in style/effects")
     for i, r in enumerate(sb.get("tracks", {}).get("video", [])):
         for j, e in enumerate(r.get("effects") or []):
             out += check_one(e, f"tracks/video/{i}/effects/{j}")
+            if _kind(e) == "layer":
+                out.append(f"tracks/video/{i}/effects/{j}: '{e['id']}' moves the keyed person: put it in style/person/effects")
         if r.get("hold") and abs(r["out"] - r["in"]) > 1e-3:
             out.append(f"tracks/video/{i}: hold freezes the frame at 'in'; set out = in ({r['in']})")
         if r.get("smooth") and float(r.get("speed", (sb.get("output") or {}).get("speed", 1.0))) >= 1:
@@ -139,13 +173,13 @@ def resolve(sb: dict, segs: list[dict], fps: int, font_for: Callable[[str], Path
     """Per segment, its effects ready for an engine: {"id", "kind", "stage", "f0", "f1" (frame window inside the
     segment's own frames), "p" (params with defaults), "seed"}. Unknown or broken entries are left out (check()
     reports them). Style effects come first, then the range's own."""
-    style = [e for e in (sb.get("style") or {}).get("effects") or [] if not check_one(e, "")]
+    style = [e for e in (sb.get("style") or {}).get("effects") or [] if not check_one(e, "") and _kind(e) != "layer"]
     title = ((sb.get("style") or {}).get("font") or {}).get("title", "Anton")
     base = zlib.crc32(str(sb.get("project", "")).encode())
     out = []
     for i, s in enumerate(segs):
         lst = []
-        own = [e for e in s.get("effects") or [] if not check_one(e, "")]   # a broken entry is skipped, not guessed
+        own = [e for e in s.get("effects") or [] if not check_one(e, "") and _kind(e) != "layer"]   # broken: skipped, not guessed
         for j, e in enumerate(style + own):
             spec = EFFECTS[e["id"]]
             n = s["frames"]
@@ -417,9 +451,39 @@ def frame_fn(effs: list[dict], width: int, height: int, fps: int) -> Callable[[n
     return f
 
 
+# ───────────────────────── layer effects (keyed person, done by the compose engines) ─────────────────────────
+def layer_effects(person_style: dict | None, duration: float) -> list[dict]:
+    """style.person.effects -> [{"id", "p" (params with defaults), "t0", "t1"}] for the compose engines.
+    Broken entries are left out (check() reports them)."""
+    from nve import edition
+    if not edition.has("scene_fx"):
+        return []
+    out = []
+    for e in (person_style or {}).get("effects") or []:
+        if check_one(e, "") or _kind(e) != "layer":
+            continue
+        t0 = max(0.0, float(e.get("from", 0)))
+        t1 = duration if e.get("to") is None else min(duration, float(e["to"]))
+        if t1 > t0:
+            out.append({"id": e["id"], "p": params(e), "t0": round(t0, 3), "t1": round(t1, 3)})
+    return out
+
+
+def float_preset(amp: float = 0.03, period: float = 4.5, sway: float = 2.0, fade: float = 0.16) -> dict:
+    """"Flying": the person smaller and lifted, drifting up and down with a little sway, legs cut by the camera
+    frame fading out. Printed as plain layer effects so each part can be changed or dropped."""
+    return {"preset": "float", "where": "style.person",
+            "person": {"scale": 0.75, "y": 0.14, "effects": [
+                {"id": "bob", "amp": amp, "period": period},
+                {"id": "sway", "deg": sway, "period": period},
+                {"id": "edge-fade", "side": "bottom", "size": fade}]}}
+
+
 # ───────────────────────── presets ─────────────────────────
 PRESETS = {"anime-impact": {"label": {"vi": "Khoảnh khắc anime (slow-mo, đứng hình, rung, nổ, chữ)",
-                                      "en": "Anime impact (ramp, freeze, shake, burst, sound word)"}}}
+                                      "en": "Anime impact (ramp, freeze, shake, burst, sound word)"}},
+           "float": {"feature": "scene_fx", "label": {"vi": "Bay lơ lửng (nhấp nhô + lắc nhẹ + mờ chân), cho người đã tách nền",
+                               "en": "Floating (bob + sway + bottom edge fade), for a keyed person"}}}
 
 
 def anime_impact(src: str, hit: float, fps: int, point=(0.5, 0.5), word: str = "BỐP!", lead: float = 0.34,

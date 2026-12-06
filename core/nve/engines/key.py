@@ -90,7 +90,7 @@ def key_frame(f, matte, screen, cv2, np, scale: float = 1.0):
 
 
 class KeyFill(Engine):
-    id, capability = "keyfill", "key"
+    id, capability, modes = "keyfill", "key", ("chroma",)
 
     def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         if not ctx.env.get("opencv"):
@@ -152,7 +152,7 @@ def garbage_rows(frame, np) -> int:
 class GreenKey(Engine):
     """Fallback without the AI matte: green-dominance key (numpy only) + despill, plus a simple
     garbage mask that removes whatever sits above the screen. Hair edges are harder than keyfill."""
-    id, capability = "greenkey", "key"
+    id, capability, modes = "greenkey", "key", ("chroma",)
 
     def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         try:

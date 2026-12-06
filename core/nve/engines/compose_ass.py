@@ -449,9 +449,22 @@ class Ass(Engine):
         inputs = ["-i", "cut.mp4"]
         vchain, cur, n = [], "[0:v]", 1
         if plan.get("person"):  # green screen: background layers + keyed person instead of the cut picture
+            from nve.background import XFADE, prepare_video
             from nve.background import png as bg_png
             pers = plan["person"]
             for i, ly in enumerate(plan["background"]["layers"]):
+                if ly["kind"] == "video":   # moving scene, cross-faded in over the previous layer
+                    lead = min(XFADE, ly["start"]) if i else 0.0
+                    f = prepare_video(ly, W, H, plan["fps"], work / f"bg{i}.mp4", lead)
+                    t0 = ly["start"] - lead
+                    inputs += ["-itsoffset", f"{t0:.3f}", "-i", f.name]
+                    if i == 0:
+                        vchain.append(f"[{n}:v]format=yuv420p,tpad=stop_mode=clone:stop_duration={END:.3f}[b{n}]")
+                    else:
+                        vchain.append(f"[{n}:v]format=yuva420p,fade=t=in:st={t0:.3f}:d={max(lead, 0.05):.3f}:alpha=1[f{n}]")
+                        vchain.append(f"{cur}[f{n}]overlay=0:0:eof_action=pass:enable='gte(t,{t0:.3f})'[b{n}]")
+                    cur, n = f"[b{n}]", n + 1
+                    continue
                 f = bg_png(ly, W, H, work / f"bg{i}.png", plan["background"]["dots"])
                 inputs += ["-loop", "1", "-t", f"{END:.3f}", "-r", str(plan["fps"]), "-i", f.name]
                 if i == 0:
@@ -462,8 +475,9 @@ class Ass(Engine):
             shutil.copy2(pers["path"], work / "person.webm")
             inputs += ["-c:v", "libvpx-vp9", "-i", "person.webm"]
             sc = pers["scale"]
-            vchain.append(f"[{n}:v]format=rgba,scale=iw*{sc}:-2[pp]")
-            vchain.append(f"{cur}[pp]overlay=x=(W-w)/2:y=H-h-{pers['y']}:format=auto[pv]")
+            pre, dx, dy = person_layer(pers.get("effects") or [], W, H, sc)
+            vchain.append(f"[{n}:v]format=rgba,{pre}[pp]")
+            vchain.append(f"{cur}[pp]overlay=x='(W-w)/2{dx}':y='H-h-{pers['y']}{dy}':format=auto:eval=frame[pv]")
             cur, n = "[pv]", n + 1
             if any(ly.get("scale") for ly in plan["background"]["layers"]):
                 ctx.notes.append("compose.ass: per-section person zoom is not supported; one size used")
@@ -536,3 +550,35 @@ class Ass(Engine):
 
 
 ENGINES = [Ass]
+
+
+def person_layer(effs: list[dict], W: int, H: int, sc: float) -> tuple[str, str, str]:
+    """Layer effects of the keyed person (nve.effects, kind "layer") as ffmpeg: the filters for the person's own
+    stream (size, pulse, sway, edge-fade) and the extra terms of the overlay x / y expressions (drift, bob)."""
+    win = lambda e: f"between(t,{e['t0']:.3f},{e['t1']:.3f})"   # noqa: E731
+    wave = lambda e: f"(0.5-0.5*cos(2*PI*(t-{e['t0']:.3f})/{e['p']['period']:.3f}))*{win(e)}"   # noqa: E731
+    size, rot, alpha, dx, dy = f"iw*{sc}", [], [], "", ""
+    for e in effs:
+        p = e["p"]
+        if e["id"] == "bob":
+            dy += f"-{int(H * p['amp'])}*{wave(e)}"
+        elif e["id"] == "drift":
+            u = f"(0.5-0.5*cos(PI*clip((t-{e['t0']:.3f})/{max(0.001, e['t1'] - e['t0']):.3f},0,1)))"
+            dx += f"+{int(W * p['dx'])}*{u}"
+            dy += f"-{int(H * p['dy'])}*{u}"
+        elif e["id"] == "pulse":
+            size = f"{size}*(1+{p['amount']:.3f}*{wave(e)})"
+        elif e["id"] == "sway":   # swings between -deg and +deg
+            rot.append(f"{p['deg']:.2f}*PI/180*sin(2*PI*(t-{e['t0']:.3f})/{p['period']:.3f})*{win(e)}")
+        elif e["id"] == "edge-fade":
+            s = p["size"]
+            alpha.append({"bottom": f"clip((H-Y)/(H*{s:.3f}),0,1)", "top": f"clip(Y/(H*{s:.3f}),0,1)",
+                          "left": f"clip(X/(W*{s:.3f}),0,1)", "right": f"clip((W-X)/(W*{s:.3f}),0,1)"}[p["side"]])
+    # fixed-size filters first (rotate and geq cannot follow a size that changes per frame), the pulsing size last
+    parts = []
+    if rot:
+        parts.append(f"rotate=a='{'+'.join(rot)}':c=none:ow=iw:oh=ih")
+    if alpha:
+        parts.append(f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{'*'.join(alpha)}'")
+    parts.append(f"scale=w='trunc({size}/2)*2':h=-2:eval=frame")
+    return ",".join(parts), dx, dy

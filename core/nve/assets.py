@@ -123,8 +123,8 @@ def sfx_catalog(workspace: Path | None) -> list[dict]:
     seen = {x["ref"] for x in out}
     for n in list_assets("sfx", workspace):
         if f"lib:sfx/{n}" not in seen and not assetlib.lookup(f"sfx/{n}"):
-            out.append({"ref": f"lib:sfx/{n}", "roles": [], "tags": [], "source": "library or on demand",
-                        "credit_required": False})
+            out.append({"ref": f"lib:sfx/{n}", "concept": None, "roles": [], "tags": [], "duration": None,
+                        "intensity": None, "source": "library or on demand", "credit_required": False})
     return out
 
 

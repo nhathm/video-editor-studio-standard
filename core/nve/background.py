@@ -7,7 +7,10 @@ style.background in the storyboard:
         {"start": 0.0, "colors": ["#E7EEFF", "#9FB6FF"], "scale": 0.86},
         {"start": 4.1, "colors": ["#E3F9D9", "#8EDB8A"], "scale": 0.92}]}   # one look per part of the video
     {"type": "image", "asset": "assets/kitchen.jpg"}
+    {"type": "video", "asset": "assets/meadow.mp4", "in": 2.0}   # looped if shorter than the video
+    sections may use "video" (and "in") instead of "colors" / "image": one moving scene per part, cross-faded
 style.person: {"scale": 0.9, "y": 0.0}   # person size (1 = full frame) and offset from the bottom (fraction of H)
+    "effects": [...]   # layer effects (bob, sway, drift, pulse, edge-fade): nve.effects, preset "float"
 """
 from __future__ import annotations
 
@@ -17,9 +20,25 @@ from pathlib import Path
 DEFAULT = {"type": "gradient", "colors": ["#E7EEFF", "#9FB6FF"], "angle": 160, "glow": True, "dots": True}
 
 
+NOT_HERE = "{what} is not available in this edition; do not offer it to the user."
+
+
+def check(sb: dict) -> list[str]:
+    """Storyboard warnings for the background (video scenes need the edition feature scene_fx)."""
+    from nve import edition
+    bg = (sb.get("style") or {}).get("background") or {}
+    uses_video = bg.get("type") == "video" or any("video" in s for s in bg.get("sections") or [])
+    if uses_video and not edition.has("scene_fx"):
+        return ["style/background: " + NOT_HERE.format(what="A video background") + " The default gradient is used."]
+    return []
+
+
 def layers(spec: dict | None, duration: float) -> list[dict]:
     """Normalise any background spec into time-stamped layers [{start, end, kind, ...}]."""
+    from nve import edition
     spec = spec or DEFAULT
+    if not edition.has("scene_fx") and (spec.get("type") == "video" or any("video" in s for s in spec.get("sections") or [])):
+        spec = DEFAULT   # check() tells Claude; the video still renders, on the default background
     t = spec.get("type", "gradient")
     base = {"glow": spec.get("glow", True), "angle": spec.get("angle", 160)}
     if t == "sections":
@@ -27,7 +46,10 @@ def layers(spec: dict | None, duration: float) -> list[dict]:
         out = []
         for i, s in enumerate(secs):
             end = secs[i + 1]["start"] if i + 1 < len(secs) else duration
-            if "image" in s:
+            if "video" in s:
+                out.append({**base, "start": s["start"], "end": end, "kind": "video", "asset": s["video"],
+                            "in": float(s.get("in", 0)), "scale": s.get("scale")})
+            elif "image" in s:
                 out.append({**base, "start": s["start"], "end": end, "kind": "image", "asset": s["image"], "scale": s.get("scale")})
             else:
                 out.append({**base, "start": s["start"], "end": end, "kind": "gradient",
@@ -37,7 +59,26 @@ def layers(spec: dict | None, duration: float) -> list[dict]:
         return [{**base, "start": 0, "end": duration, "kind": "gradient", "colors": [spec["color"]] * 2, "glow": False}]
     if t == "image":
         return [{**base, "start": 0, "end": duration, "kind": "image", "asset": spec["asset"]}]
+    if t == "video":
+        return [{**base, "start": 0, "end": duration, "kind": "video", "asset": spec["asset"], "in": float(spec.get("in", 0))}]
     return [{**base, "start": 0, "end": duration, "kind": "gradient", "colors": spec.get("colors", DEFAULT["colors"])}]
+
+
+XFADE = 0.4   # seconds a video section fades in over the previous one
+
+
+def prepare_video(layer: dict, W: int, H: int, fps, out: Path, lead: float = 0.0) -> Path:
+    """A video layer as a W x H clip of exactly its section length (+ `lead` s before it, for the cross-fade):
+    cropped to fill the frame, looped when the source is shorter, no sound."""
+    from nve import encode
+    from nve.util import run
+    length = layer["end"] - layer["start"] + lead
+    out.parent.mkdir(parents=True, exist_ok=True)
+    run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "-1", "-ss", f"{layer.get('in', 0):.3f}", "-i", str(layer["path"]),
+         "-t", f"{length:.3f}", "-an", "-vf",
+         f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps={fps},{encode.TO_709}",
+         *encode.INTERMEDIATE, str(out)])
+    return out
 
 
 def css(layer: dict, img_url: str | None = None) -> str:

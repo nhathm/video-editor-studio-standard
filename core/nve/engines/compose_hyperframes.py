@@ -65,7 +65,10 @@ def write_project(plan: dict, motion: Path) -> None:
     cut = A / "cut.mp4"
     if cut.exists() or cut.is_symlink():
         cut.unlink()
-    shutil.copy2(plan["video"], cut)
+    try:   # a hard link, not a second copy of the cut on disk (hundreds of MB for a few minutes of video)
+        os.link(plan["video"], cut)
+    except OSError:   # another volume, or a file system without hard links
+        shutil.copy2(plan["video"], cut)
 
     # ── graphics: walls (under everything), cards, stamps ──
     Hh, J, LOT = [], [], {}
@@ -286,6 +289,7 @@ def write_project(plan: dict, motion: Path) -> None:
     # base layer: the cut video, or (green screen) background + keyed person + voice track
     base, root_js, base_css = "", "", ""
     if plan.get("person"):
+        from nve.background import XFADE, prepare_video
         from nve.background import css as bg_css
         pers = plan["person"]
         shutil.copy2(pers["path"], A / "person.webm")
@@ -293,26 +297,40 @@ def write_project(plan: dict, motion: Path) -> None:
         js = []
         for i, ly in enumerate(plan["background"]["layers"]):
             url = None
-            if ly["kind"] == "image":
-                dst = A / "img" / f"bg{i}{Path(ly['path']).suffix}"
-                shutil.copy2(ly["path"], dst)
-                url = f"assets/img/{dst.name}"
-            base += f'      <div id="bg{i}" class="bg" style="{bg_css(ly, url)}{"" if i == 0 else "opacity:0;"}"></div>\n'
-            if i:
-                js.append(f'tl.to("#bg{i}", {{ opacity: 1, duration: 0.2, ease: "power2.out" }}, {max(0, ly["start"] - 0.1):.3f});')
+            if ly["kind"] == "video":   # a moving scene: its own clip, cross-faded in over the previous one
+                lead = min(XFADE, ly["start"]) if i else 0.0
+                dst = prepare_video(ly, W, H, plan["fps"], A / "img" / f"bg{i}.mp4", lead)
+                t0 = ly["start"] - lead
+                hidden = ' style="opacity:0"' if i else ""
+                base += (f'      <video id="bg{i}" class="clip bg bgv" src="assets/img/{dst.name}" data-start="{t0:.3f}" '
+                         f'data-duration="{ly["end"] - t0:.3f}" data-track-index="{20 + i}" muted{hidden}></video>\n')
+                if i:
+                    js.append(f'tl.to("#bg{i}", {{ opacity: 1, duration: {max(lead, 0.05):.3f}, ease: "none" }}, {t0:.3f});')
+            else:
+                if ly["kind"] == "image":
+                    dst = A / "img" / f"bg{i}{Path(ly['path']).suffix}"
+                    shutil.copy2(ly["path"], dst)
+                    url = f"assets/img/{dst.name}"
+                base += f'      <div id="bg{i}" class="bg" style="{bg_css(ly, url)}{"" if i == 0 else "opacity:0;"}"></div>\n'
+                if i:
+                    js.append(f'tl.to("#bg{i}", {{ opacity: 1, duration: 0.2, ease: "power2.out" }}, {max(0, ly["start"] - 0.1):.3f});')
             sc = ly.get("scale") or pers["scale"]
             js.append(f'tl.set("#pw", {{ scale: {sc}, y: {-pers["y"]} }}, {ly["start"]:.3f});')
         if plan["background"]["dots"]:
             base += '      <div id="bg-dots" class="dots"></div>\n'
             js.append(f'tl.fromTo("#bg-dots", {{ backgroundPosition: "0px 0px" }}, {{ backgroundPosition: "0px -320px", duration: {END}, ease: "none" }}, 0);')
-        base += (f'      <div id="pw" class="pw"><video id="person" class="clip" src="assets/person.webm" data-start="0" '
-                 f'data-duration="{END}" data-track-index="2" muted></video></div>\n'
+        base += (f'      <div id="pw" class="pw"><div id="pm" class="pm"><video id="person" class="clip" src="assets/person.webm" '
+                 f'data-start="0" data-duration="{END}" data-track-index="2" muted></video></div></div>\n'
                  f'      <audio id="voice" class="clip" src="assets/voice.m4a" data-start="0" data-duration="{END}" data-volume="1" data-track-index="3"></audio>\n')
+        ljs, fade_css = person_layer(pers.get("effects") or [], W, H)
+        js += ljs
         root_js = "\n".join("      " + x for x in js) + "\n"
         base_css = (".bg { position: absolute; inset: 0; }\n"
+                    "      .bgv { width: 100%; height: 100%; object-fit: cover; }\n"
                     f"      .dots {{ position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.45) {max(1, int(3 * s))}px, transparent {max(1.5, 3.5 * s)}px); background-size: {int(46 * s)}px {int(46 * s)}px; }}\n"
                     "      .pw { position: absolute; inset: 0; transform-origin: 50% 100%; }\n"
-                    "      #person { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }")
+                    "      .pm { position: absolute; inset: 0; }\n"
+                    "      #person { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }") + fade_css
     else:
         base = (f'      <video id="vid" class="clip" src="assets/cut.mp4" data-start="0" data-duration="{END}" data-track-index="1" '
                 f'data-has-audio="true" data-volume="1"></video>\n')
@@ -470,3 +488,38 @@ class HyperFrames(Engine):
 
 
 ENGINES = [HyperFrames]
+
+
+def person_layer(effs: list[dict], W: int, H: int) -> tuple[list[str], str]:
+    """Layer effects of the keyed person (nve.effects, kind "layer") as GSAP lines + CSS. #pw carries the person's
+    size per section, #pm the drift, #person the bob / sway / pulse and the edge-fade mask, so no two effects
+    animate the same property of the same element."""
+    js, masks = [], []
+
+    def wave(prop: str, a: float, e: dict, start: float = 0.0) -> None:
+        # one smooth back-and-forth per period, an even number of halves so it ends where it started
+        half = e["p"]["period"] / 2
+        n = max(2, 2 * int((e["t1"] - e["t0"]) / e["p"]["period"]))
+        js.append(f'tl.fromTo("#person", {{ {prop}: {start} }}, {{ {prop}: {a}, duration: {half:.3f}, ease: "sine.inOut", '
+                  f'yoyo: true, repeat: {n - 1} }}, {e["t0"]:.3f});')
+
+    for e in effs:
+        p = e["p"]
+        if e["id"] == "bob":
+            wave("y", -int(H * p["amp"]), e)
+        elif e["id"] == "sway":
+            wave("rotation", round(p["deg"], 2), e, round(-p["deg"], 2))
+        elif e["id"] == "pulse":
+            wave("scale", round(1 + p["amount"], 3), e, 1)
+        elif e["id"] == "drift":
+            js.append(f'tl.fromTo("#pm", {{ x: 0, y: 0 }}, {{ x: {int(W * p["dx"])}, y: {-int(H * p["dy"])}, '
+                      f'duration: {e["t1"] - e["t0"]:.3f}, ease: "sine.inOut" }}, {e["t0"]:.3f});')
+        elif e["id"] == "edge-fade":   # the side the camera cut dissolves instead of ending in a hard line
+            to = {"bottom": "top", "top": "bottom", "left": "right", "right": "left"}[p["side"]]
+            masks.append(f"linear-gradient(to {to}, transparent 0%, #000 {round(p['size'] * 100, 1)}%)")
+    css = ""
+    if masks:
+        m = ", ".join(masks)
+        css = (f"\n      #person {{ -webkit-mask-image: {m}; mask-image: {m}; "
+               f"-webkit-mask-composite: source-in; mask-composite: intersect; }}")
+    return js, css

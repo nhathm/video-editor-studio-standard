@@ -24,6 +24,8 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "pro_assets": PRO_TIERS,     # the Pro asset library (resources.json "assets-pro", ADR 054)
     "pro_items": PRO_TIERS,      # pro:<name> templates and blocks
     "pro_commands": PRO_TIERS,   # nve ref / style / voice (code in pro/python/nve_pro)
+    "ai_key": ("pro",),          # key engines ibk / matanyone2 / vision / hfmatte (MatAnyone 2 is non-commercial)
+    "scene_fx": PRO_TIERS,       # moving-scene backgrounds and person layer effects (bob, sway, …, preset float)
 }
 
 

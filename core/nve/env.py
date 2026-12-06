@@ -48,6 +48,18 @@ def check_network() -> dict:
 HYPERFRAMES_VERSION = "0.9.23"
 
 
+def drive_state(runtime: str, deep: bool) -> str | None:
+    """ADR 052: only with --deep (it signs in to Google), only once Drive was set up, only on a computer
+    (runtime "claude-code" or "shell"; there is no "local", audit B-13)."""
+    if not deep or runtime == "cloud":
+        return None
+    from nve import drive as gd
+    if not gd.find_rclone():
+        return None
+    st = gd.status()
+    return "ready" if st.get("ready") else st.get("reason")
+
+
 def detect_runtime() -> str:
     if Path("/mnt/user-data").exists() or Path("/mnt/skills").exists() or Path("/home/claude").is_dir():
         return "cloud"
@@ -166,12 +178,7 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         heygen = bool(re.search(r"logged in|authenticated|valid", out, re.I)) and not re.search(r"not logged|expired", out, re.I)
     keys["heygen"] = heygen
     network = check_network() if runtime == "cloud" or deep else None
-    drive = None   # ADR 052: only with --deep (it signs in to Google), only once Drive was set up
-    if deep and runtime == "local":
-        from nve import drive as gd
-        if gd.find_rclone():
-            st = gd.status()
-            drive = "ready" if st.get("ready") else st.get("reason")
+    drive = drive_state(runtime, deep)
 
     caps = {
         "transcribe.scribe": keys["elevenlabs"],

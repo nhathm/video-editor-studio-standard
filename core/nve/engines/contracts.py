@@ -77,12 +77,30 @@ class _KeyJob(TypedDict):
 
 
 class KeyJob(_KeyJob, total=False):
-    screen: str | None     # "green", "blue", None = auto
+    screen: str | None     # sampled screen colour "#RRGGBB" (from ingest), None = default
+    mode: str              # "chroma" (green screen, default) or "matte" (plain background, Pro)
 
 
 class KeyResult(TypedDict):
     out: str
     frames: int
+
+
+# --- denoise --------------------------------------------------------------------------------------
+
+class DenoiseJob(TypedDict):
+    src: str               # audio or video file
+    out: str               # 48 kHz mono WAV to write, on the source's timeline
+    work: str              # scratch folder
+    mode: str              # "reduce" (background down ~18 dB, the default) or "remove"
+
+
+class _DenoiseResult(TypedDict):
+    out: str
+
+
+class DenoiseResult(_DenoiseResult, total=False):
+    seconds: float
 
 
 # --- compose --------------------------------------------------------------------------------------
@@ -108,6 +126,7 @@ CONTRACTS: dict[str, tuple[type, type]] = {
     "transcribe": (TranscribeJob, TranscribeResult),
     "cut": (CutJob, CutResult),
     "key": (KeyJob, KeyResult),
+    "denoise": (DenoiseJob, DenoiseResult),
     "compose": (ComposeJob, ComposeResult),
 }
 
@@ -147,6 +166,8 @@ def problems(td: type, data: Any) -> list[str]:
 def _extra(capability: str, kind: str, data: dict) -> list[str]:
     if capability == "compose" and kind == "job" and "out" not in data and not ("snapshot_at" in data and "snapshot_dir" in data):
         return ["needs 'out' (render) or 'snapshot_at' + 'snapshot_dir' (stills)"]
+    if capability == "denoise" and kind == "job" and data.get("mode") not in ("reduce", "remove"):
+        return [f"'mode' should be 'reduce' or 'remove', got {data.get('mode')!r}"]
     if capability == "compose" and kind == "result" and "out" not in data and "stills" not in data:
         return ["needs 'out' or 'stills'"]
     return []

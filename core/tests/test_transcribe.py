@@ -135,3 +135,13 @@ def test_ram_reads_a_container_limit(monkeypatch, tmp_path):
     lim.write_text(str(3 * 2**30))
     monkeypatch.setattr(T, "Path", lambda p: lim if p == "/sys/fs/cgroup/memory.max" else real(tmp_path / "none"))
     assert abs(T._ram_gb() - 3) < 0.01
+
+
+def test_elevenlabs_is_offered_only_where_it_can_be_reached():
+    """claude.ai Free cannot add domains: a 1.0.13 chat sent such a user to the allowlist for api.elevenlabs.io."""
+    from nve import stages
+    from nve.engines import Ctx
+    desktop = stages._better_transcripts(Ctx(env={"network": None}, workspace=None))
+    free = stages._better_transcripts(Ctx(env={"network": {"api.elevenlabs.io": False}}, workspace=None))
+    assert "nve connect elevenlabs" in desktop
+    assert "nve connect elevenlabs" not in free and "do not suggest" in free and "paste" in free

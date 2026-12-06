@@ -2,7 +2,47 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
-## Unreleased
+## 1.0.14 — 2026-12-06
+- Every video handed over is made by `nve render`. A channel template or "DNA" is rules for the storyboard (user
+  template, blocks, brand kit); scripts only make material it uses. Claude no longer assembles the final with
+  its own script or ffmpeg (a hook blocks writing videos into a project's `renders/` other than through nve), so
+  every delivery gets the last step: BT.709 colour, audio timestamps checked, QC.
+- `nve finish <video>`: that last step and QC for a video made outside nve (e.g. an old one the user brings).
+  Writes `<name>_nve.mp4` next to it; the original is left alone.
+- Lip sync on phone footage with a variable frame rate: each cut used to start its picture on the first frame
+  after the cut point, so on such clips the picture ran ahead of the sound by about 30 ms on average and up to
+  150 ms. The picture now follows the source clock; measured on 67 cuts it is within half a frame of the sound.
+- Sound no longer plays early in QuickTime and on phones when a render has a hole in its audio timestamps (VLC
+  played it in sync). The last step of every render fills such a hole with silence, and QC reports it.
+- `nve assets list sfx`: every entry has the same fields (`concept`, `duration`, `intensity` are `null` when
+  unknown).
+- The motion project links the cut instead of copying it: a few minutes of video no longer keeps a second
+  copy of hundreds of MB in `work/`.
+- Where ElevenLabs cannot be reached (claude.ai without the allowlist, e.g. the Free plan), nve no longer tells
+  Claude to offer an ElevenLabs key or a new domain; it offers captions from pasted words instead.
+- Approvals now follow the storyboard: if the plan or the preview is edited after you approved it, nve reopens the
+  approval and will not render until you have seen the change and said yes again.
+- Every render keeps the storyboard it was made from (`final_vN.storyboard.json`), and `nve diff <project> v1 v2`
+  shows what changed between two versions.
+- Wider quality check after each render: black picture, frozen picture, long silence, and length, frame rate,
+  size and codec against the plan, on top of loudness and colour.
+- Credits are complete: emoji on the cover and music or sounds placed in the project now get their credit line.
+  The quality report lists every music, sound and emoji used with its licence, and warns when a licence is unknown.
+- Fewer permission prompts on the computer: nve's own commands run without asking, and Claude no longer searches
+  the whole disk or runs shell loops to find nve and its guides (`nve guides`).
+- Windows: the install-folder guard finds Python as `python3`, `python` or `py`.
+- Videos keep the frame rate of your footage (24, 25 or 30 fps) instead of always 30.
+- `nve doctor --deep` checks Google Drive on the computer again.
+- The preview sheet writes "ẢNH BÌA" correctly instead of boxes; effect and transition names keep their usual
+  English terms (Crossfade, Wipe, Focus lines, Burst).
+- Clearer voice on noisy clips, in every edition. nve measures the background noise of each clip when it reads
+  your footage; on a noisy talking clip it turns on "clear voice, quiet background" by itself (the background
+  about 18 dB quieter, with a little air kept) and the plan says so. You can switch a clip to "remove background"
+  (useful under music) or "keep original" in the storyboard; nve never asks before each video. It uses the
+  DPDFNet speech model (Apache-2.0, 15 MB, downloaded once; from the GitHub mirror on claude.ai Free), with a
+  lighter fallback when that cannot run; the first render of a clip takes roughly its length on claude.ai.
+- When the speech engine hears no words in a noisy clip, nve tries once more on the cleaned-up sound before
+  falling back to cuts on pauses.
 
 ## 1.0.13 — 2026-12-05
 - Better Vietnamese transcripts without an ElevenLabs key. faster-whisper now uses whisper large-v3-turbo

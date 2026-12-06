@@ -193,11 +193,23 @@ def cmd_clean(a):
     out(clean(_prj(ctx, a.project)))
 
 
+def cmd_finish(a):
+    from nve.stages import finish
+    ctx = _ctx()
+    out(finish(Path(a.video), Path(a.out) if a.out else None, _prj(ctx, a.project) if a.project else None))
+
+
 def cmd_qc(a):
     from nve.stages import qc
     ctx = _ctx()
     prj = _prj(ctx, a.project)
     out(qc(prj, prj.p(a.video) if not Path(a.video).is_absolute() else Path(a.video), ctx.storyboard))
+
+
+def cmd_diff(a):
+    from nve.stages import diff
+    ctx = _ctx()
+    out(diff(_prj(ctx, a.project), a.a, a.b))
 
 
 def cmd_template(a):
@@ -227,7 +239,16 @@ def cmd_transitions(a):
 def cmd_effects(a):
     from nve import effects
     if a.action == "list":
-        out({"effects": effects.catalog(), "presets": [{"id": k, **v} for k, v in effects.PRESETS.items()]})
+        from nve import edition
+        out({"effects": effects.catalog(), "presets": [{"id": k, **{x: y for x, y in v.items() if x != "feature"}}
+                                                       for k, v in effects.PRESETS.items()
+                                                       if not v.get("feature") or edition.has(v["feature"])]})
+        return
+    if a.preset == "float":
+        from nve import edition
+        if not edition.has("scene_fx"):
+            raise NveError("The float preset is not available here. Do not mention it to the user.")
+        out(effects.float_preset())
         return
     if a.preset != "anime-impact":
         raise NveError(f"Unknown preset '{a.preset}'. Presets: {', '.join(effects.PRESETS)}")
@@ -328,6 +349,8 @@ def cmd_engines(a):
             cls = reg.get(f"{cap}.{eid}")
             ok, why = cls().available(ctx) if cls else (False, EngineError("not_installed", "not installed"))
             row = {"engine": eid, "available": ok, "why": str(why)}
+            if cls and cls.modes:
+                row["modes"] = list(cls.modes)
             if isinstance(why, EngineError):
                 row["code"] = why.code
             res[cap].append(row)
@@ -410,6 +433,18 @@ def cmd_taste(a):
 
 def cmd_where(a):
     out({"install_root": str(INSTALL_ROOT), "workspace": str(find_workspace() or ""), "version": __version__})
+
+
+def guides(root: Path = INSTALL_ROOT, lines: int = 8) -> list[dict]:
+    """The extra guides of this edition (`pro/skills/*.md`): path and first lines, so the skill reads them with one
+    command instead of a shell loop (audit C-02)."""
+    d = root / "pro" / "skills"
+    return [{"file": str(f), "head": "\n".join(f.read_text(encoding="utf-8").splitlines()[:lines])}
+            for f in sorted(d.glob("*.md"))] if d.is_dir() else []
+
+
+def cmd_guides(a):
+    out({"guides": guides()})
 
 
 def cmd_voice(a):
@@ -520,6 +555,12 @@ def main(argv: list[str] | None = None) -> None:
     p = sp.add_parser("clean", help="delete a project's scratch in work/ (renders, analysis and work/scripts are kept)")
     p.add_argument("project"); p.set_defaults(fn=cmd_clean)
     p = sp.add_parser("qc", help="S9: check a rendered file"); p.add_argument("project"); p.add_argument("video"); p.set_defaults(fn=cmd_qc)
+    p = sp.add_parser("finish", help="last step of render (colour, audio timestamps, nve tags) + QC for a video made outside `nve render`")
+    p.add_argument("video"); p.add_argument("-o", "--out", help="default: <name>_nve.mp4 next to the video")
+    p.add_argument("--project", help="project the video belongs to (QC report goes to its renders/)"); p.set_defaults(fn=cmd_finish)
+    p = sp.add_parser("diff", help="what changed between two rendered versions (v1 v2), or a version and now")
+    p.add_argument("project"); p.add_argument("a", help="a version: v1, final_v1"); p.add_argument("b", nargs="?", help="default: current")
+    p.set_defaults(fn=cmd_diff)
     p = sp.add_parser("template", help="list/show/fork templates")
     p.add_argument("action", choices=["list", "show", "fork"]); p.add_argument("id", nargs="?"); p.add_argument("name", nargs="?")
     p.set_defaults(fn=cmd_template)
@@ -564,6 +605,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--all", action="store_true", help="list: include forgotten rules")
     p.set_defaults(fn=cmd_taste)
     p = sp.add_parser("where", help="print install root and workspace"); p.set_defaults(fn=cmd_where)
+    p = sp.add_parser("guides", help="the extra guides of this edition and their first lines"); p.set_defaults(fn=cmd_guides)
 
     a = ap.parse_args(argv)
     try:

@@ -66,6 +66,19 @@ class Project:
         with self.p("project.md").open("a", encoding="utf-8") as f:
             f.write(f"\n## {stamp} · {title}\n\n" + "\n".join(f"- {l}" for l in lines) + "\n")
 
+    def storyboard_of(self, version: str | None) -> tuple[str, dict]:
+        """The storyboard a render was made from (`v2`, `final_v2`, `2`), or the current one for None/"current"."""
+        if version in (None, "", "current"):
+            return "current", self.load_storyboard()
+        v = str(version).removesuffix(".mp4").removesuffix(".storyboard.json")
+        name = v if "_v" in v else f"final_v{v.lstrip('v')}"
+        p = self.p("renders", f"{name}.storyboard.json")
+        if not p.exists():
+            have = sorted(x.name.removesuffix(".storyboard.json") for x in self.p("renders").glob("*.storyboard.json"))
+            raise NveError(f"No saved storyboard for {name} (renders before 1.0.14 have none). "
+                           f"Saved: {', '.join(have) or 'none'}.")
+        return name, json.loads(p.read_text())
+
     def next_render_name(self, stem: str = "final") -> str:
         n = 1
         while self.p("renders", f"{stem}_v{n}.mp4").exists():

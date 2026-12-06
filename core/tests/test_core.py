@@ -703,3 +703,23 @@ def test_muted_source_has_no_captions(tmp_path):
     assert [w["text"] for w in SB.words_out(tmp_path, sb)] == ["Nói", "chơi"]
     sb["sources"][0]["audio"] = "mute"
     assert SB.words_out(tmp_path, sb) == []
+
+
+def test_guard_keeps_renders_to_nve_render():
+    # the case that went wrong: a channel template rendering the final itself, then ffmpeg on top of it
+    P = "projects/kenh/2026-12-05-x"
+    for cmd in (f"python3 custom/scripts/mau/render.py work/noi-dung.json -o {P}/renders/mau_v3.mp4",
+                f"ffmpeg -y -i {P}/renders/final_v1.mp4 -i cover.mp4 -c copy {P}/renders/final_v1_bia.mp4",
+                f"cd {P} && ffmpeg -i work/base.mp4 -c:v libx264 renders/mau_v5.mp4",
+                f"cp /tmp/x.mp4 '{P}/renders/final_v2.mp4'",
+                f"python3 work/mix.py --out={P}/renders/v4.mp4"):
+        assert _hook({"tool_name": "Bash", "tool_input": {"command": cmd}}) == 2, cmd
+    for cmd in (f"'{INSTALL_ROOT}/skills/nve/bin/nve' render {P}",
+                f"'{INSTALL_ROOT}/skills/nve/bin/nve' finish {P}/renders/final_v1.mp4 -o {P}/renders/x.mp4",
+                f"cp {P}/renders/final_v1.mp4 ~/Downloads/",
+                f"ffprobe -v error {P}/renders/final_v1.mp4",
+                f"ffmpeg -i {P}/renders/final_v1.mp4 -frames:v 1 {P}/preview/check.jpg"):
+        assert _hook({"tool_name": "Bash", "tool_input": {"command": cmd}}) == 0, cmd
+    ws = "/Users/a/Video Editor"   # relative paths count only inside an nve project
+    assert _hook({"tool_name": "Bash", "cwd": f"{ws}/{P}", "tool_input": {"command": "ffmpeg -i a.mp4 renders/v.mp4"}}) == 2
+    assert _hook({"tool_name": "Bash", "cwd": "/Users/a/site", "tool_input": {"command": "ffmpeg -i a.mp4 renders/v.mp4"}}) == 0

@@ -1,0 +1,45 @@
+{
+ "engines": [
+  "dfn3",
+  "dpdfnet2",
+  "dpdfnet8",
+  "mossformer2",
+  "rnnoise",
+  "gtcrn",
+  "arnndn",
+  "htdemucs",
+  "afftdn"
+ ],
+ "labels": {
+  "dfn3": "DeepFilterNet3",
+  "dpdfnet2": "DPDFNet-2 48k",
+  "dpdfnet8": "DPDFNet-8 48k",
+  "mossformer2": "MossFormer2_SE_48K (ClearerVoice)",
+  "rnnoise": "RNNoise 0.2",
+  "gtcrn": "GTCRN (16 kHz)",
+  "arnndn": "ffmpeg arnndn (model cb, 2018)",
+  "htdemucs": "HTDemucs (tách vocals)",
+  "afftdn": "ffmpeg afftdn"
+ },
+ "engines_note": "Thứ tự engine: ứng viên mặc định trước. Chế độ 'giảm nền' của DeepFilterNet/DPDFNet/afftdn dùng tham số giới hạn suy giảm của chính engine; các engine khác = bản lọc + 12.6 % bản gốc (-18 dB).",
+ "clips": {
+  "IMG_3367": "Công viên ồn, Rio nói nhỏ rồi nói to (28 s, quay để test).",
+  "IMG_6705": "Rio nói vào máy, nền ồn (15 s). Project 2026-12-03-img-6705.",
+  "IMG_3369": "Ngoài trời, cùng buổi với 3367 (22 s), lời ngắn, giọng xa/nhỏ.",
+  "IMG_3370": "Ngoài trời, cùng buổi với 3367 (21 s), nói chuyện về Newton / cây sầu riêng.",
+  "IMG_2854": "Nền rất ồn (sàn -18 dB), câu tiếng Anh ngắn (11 s).",
+  "SYN1_cafe_5dB": "Tổng hợp: giọng TTS (Linh) + tiếng quán đông người, SNR 5 dB. Có bản giọng sạch để so.",
+  "SYN1_cafe_0dB": "Như trên, SNR 0 dB (nền to bằng giọng).",
+  "SYN2_court_5dB": "Giọng TTS + tiếng sân pickleball thật (IMG_3323), SNR 5 dB.",
+  "SYN2_court_0dB": "Như trên, SNR 0 dB.",
+  "SYN3_street_5dB": "Giọng TTS + tiếng nền thật của IMG_2852 (quay ngoài trời 12/11, không có lời), SNR 5 dB.",
+  "SYN3_street_0dB": "Như trên, SNR 0 dB."
+ },
+ "picks": [
+  "dpdfnet8_reduce",
+  "dpdfnet8_remove",
+  "mossformer2_reduce",
+  "rnnoise_reduce"
+ ],
+ "picks_note": "Vòng 2: chỉ giữ các bản Rio chọn sau khi nghe IMG_3367 (DPDFNet-8 giảm nền + bỏ nền, MossFormer2 giảm nền, RNNoise giảm nền). Nghe tiếp trên các clip còn lại."
+}

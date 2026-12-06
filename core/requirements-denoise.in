@@ -1,0 +1,4 @@
+# onnxruntime for the denoise socket's DPDFNet adapter, pip-installed by nve the first time it denoises (ADR 062).
+# Includes requirements.in so numpy & co. resolve to the same versions as the core lock.
+-r requirements.in
+onnxruntime

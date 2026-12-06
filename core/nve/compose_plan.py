@@ -253,15 +253,16 @@ def build(sb: dict, words: list[dict], cut_path: Path, duration: float, project_
                   "transitions": [], "sfx": [], "bgm": None, "person": None, "background": None, "warnings": []}
 
     if person:
-        from nve import background
+        from nve import background, effects
         bg = st.get("background") or dict(background.DEFAULT)
         layers = background.layers(bg, duration)
         for ly in layers:
-            if ly["kind"] == "image":
+            if ly["kind"] in ("image", "video"):
                 ly["path"] = str(assets.resolve(ly["asset"], project_dir, ws))
         ps = {"scale": 0.9, "y": 0.0, **(st.get("person") or {})}
-        plan["person"] = {"path": person, "scale": ps["scale"], "y": int(H * ps["y"])}
-        plan["background"] = {"layers": layers, "dots": bool(bg.get("dots", bg.get("type") != "image"))}
+        plan["person"] = {"path": person, "scale": ps["scale"], "y": int(H * ps["y"]),
+                          "effects": effects.layer_effects(st.get("person"), duration)}
+        plan["background"] = {"layers": layers, "dots": bool(bg.get("dots", bg.get("type") not in ("image", "video")))}
 
     cap = st.get("caption") or {}
     if cap.get("block") and cap.get("block") != "none" and words:

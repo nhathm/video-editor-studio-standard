@@ -35,11 +35,22 @@ def test_standard_has_no_pro_features(as_edition):
     assert not any(edition.has(f) for f in edition.FEATURES)
 
 
+PRO_ONLY = {"ai_key"}   # features the owner keeps out of Premium (licence or choice)
+
+
 @pytest.mark.parametrize("tier", ["pro", "premium"])
 def test_pro_and_premium_have_every_pro_feature(as_edition, tier):
     as_edition({"tier": tier})
     assert edition.current()["edition"] == tier
-    assert all(edition.has(f) for f in edition.FEATURES)
+    assert all(edition.has(f) for f in edition.FEATURES if tier == "pro" or f not in PRO_ONLY)
+
+
+def test_ai_key_is_pro_only(as_edition):
+    """MatAnyone 2 is non-commercial: the AI key engines never reach a public edition."""
+    as_edition({"tier": "premium"})
+    assert not edition.has("ai_key")
+    as_edition({"tier": "pro"})
+    assert edition.has("ai_key")
 
 
 def test_unknown_feature_is_an_error(as_edition):

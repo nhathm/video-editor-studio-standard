@@ -1,6 +1,7 @@
 ---
 name: nve
 description: Edit videos end to end with nve-studio. The user drops in raw videos/photos (talking head, product footage, green screen, everyday clips) and wants a finished short video with cuts, filler removal, colour look, word-highlight captions, an opening hook title, highlight stamps, emoji, B-roll frames, transitions, SFX and music. Plans a storyboard, previews stills, renders, checks quality. Use for "/nve", "edit this video", "dựng video", "cắt video", "làm video quảng cáo", "làm như cũ". Also the skill for learning a video style from a channel, page or sample videos ("học phong cách kênh X", "quét video trên kênh", "làm video giống kênh X", "train/tạo skill làm video như kênh X"): use nve for these, never write a new skill.
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/bin/nve" *) Bash(${CLAUDE_SKILL_DIR}/bin/nve *) Bash(bash "${CLAUDE_SKILL_DIR}/bin/nve" *) Bash(bash "${CLAUDE_SKILL_DIR}/bin/nve-setup"*) Bash(bash ${CLAUDE_SKILL_DIR}/bin/nve-setup*)
 ---
 
 # nve: storyboard-driven video editing
@@ -8,8 +9,11 @@ description: Edit videos end to end with nve-studio. The user drops in raw video
 You are the editor. The `nve` CLI is your hands: it probes, cuts, grades, composes and renders, and
 every command prints JSON. **You decide; nve executes exactly what `storyboard.json` says.**
 
-- CLI: `<this skill's base directory>/bin/nve <command>` (call it `nve` below). Run it from the user's
-  workspace folder, or set `NVE_WORKSPACE`.
+- CLI: `"<this skill's base directory>/bin/nve" <command>` (call it `nve` below), the path in double quotes. Run it
+  from the folder Claude Code is open in (the workspace), or set `NVE_WORKSPACE`. **One nve command per Bash call**:
+  no `for` loops, `;` / `&&` chains, `cd`, `ls`, `cat` or `head` around it, so the user is not asked for permission
+  again and again. Never search the disk for nve, its plugin folder or the workspace (no `find /`, no listing
+  `~/.claude/plugins`): the CLI path above is fixed and `nve where` prints the install folder and the workspace.
 - Talk to the user in their language (default Vietnamese). Keep ids in English (`speech`, `visual`,
   `core:stamp.slam`); show Vietnamese labels: speech = "theo lời nói", visual = "theo hình",
   beat = "theo nhịp nhạc", hybrid = "kết hợp".
@@ -23,6 +27,9 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 2. **Gates.** G1: never cut before the user approves the plan (`nve approve <p> plan`). G2: never render the
    final before they approve the preview stills (`nve approve <p> preview`). Only when the user says
    "render luôn / không cần confirm" use `nve render <p> --force`. Record approvals with `nve approve`.
+   An approval is bound to the storyboard as it was: any later edit reopens the gates (`gates_reopened` from
+   `nve plan refresh`; `nve render` stops). Show the change, preview again and ask again. `nve diff <p> v1 v2`
+   (or `v2` alone = against now) lists what changed between rendered versions when the user asks.
 3. **The storyboard is the only source of truth.** Change the video by editing `storyboard.json`, then
    `nve plan refresh <p>`. Never hand-edit files under `work/`.
 4. Overlay and audio times are on the **output timeline** (after cuts and speed). Read them from
@@ -36,6 +43,8 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 9. **Clips without speech** (`ask_mute_audio` from ingest, and every clip you cut with the `visual` strategy):
    ask the user whether to keep the clip's own sound or drop it (`sources[].audio: "mute"`, or `"mute": true`
    on one range) and let the music carry the video. Say if a clip is noisy (`loudness_lufs` > −30).
+   A talking clip with background noise gets `sources[].denoise: "reduce"` from plan draft (`hint_denoise`):
+   tell the user in one line, do not ask; they may switch it to `"remove"` or `"off"`.
 10. **Music**: offer 2–3 tracks from `nve assets list bgm` that fit the mood (or, if HeyGen is connected,
    `nve assets fetch-bgm --intent "<mood, no vocals>"`). Under speech: volume ≈ 0.1; music only: ≈ 0.8–1.0.
    A YouTube/Facebook link "lấy nhạc nền": ask first, take its music or find similar ones (`references/resources.md`).
@@ -45,7 +54,10 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 12. **Taste**: every correction the user makes to an edit decision is recorded with `nve taste add` in their
    words (`references/taste.md`); read `nve taste prompt` before planning and resolve every `taste_warnings`.
 13. **Credits**: when the render returns `credits`, give the user those lines and say they must be pasted into
-   the post description (licence requirement of the bundled music / Noto emoji).
+   the post description (licence requirement of the music / sound / Noto emoji, cover included). A music or sound
+   file you put in the project yourself gets `"license"` and `"credit"` on its `tracks.audio` entry (e.g.
+   `"CC-BY-4.0"`, `"Song, Artist (site), CC BY 4.0"`). `licence_warnings` from the render: tell the user in one
+   line which track has an unknown licence and that they must own the rights before posting it.
 14. **Hook in the first 3 s**: look for the hook sentence in the first seconds of `analysis/words_out.json` (the
    promise, question, number or conflict the video opens with; with `speech` cuts, consider moving the strongest
    sentence first). When there is one, add `core:hook.title` from 0.0 to ≈ 2–2.8 s: 2–6 words that compress it
@@ -66,27 +78,37 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
    this video; never save one or reuse a saved one without asking. After the render is accepted, ask once which
    to keep (one multi-select question); at S3, offer the saved items that fit (`nve assets list <type> --mine`)
    before using them. How: `references/resources.md`.
-17. **Captions break at whole ideas, never mid-phrase**: before G1, read `analysis/words_out.json` and write
+18. **Captions break at whole ideas, never mid-phrase**: before G1, read `analysis/words_out.json` and write
    `style.caption.phrases`: the spoken words in order, cut into complete ideas or short sentences (2–7 words;
    1–3 for `core:caption.pop-word`), never splitting a compound word ("tăng cân", "chia sẻ", "bán hàng") or
    ending on a word that leans on the next ("và", "của", "với"). A phrase that will take two lines (more than
    about 4 words) gets a `|` where the second line should start, also between whole ideas ("Bạn đang uống |
    trà sữa sai cách"). Then check `caption_lines` from `nve plan refresh` (also at the end of `storyboard.md`;
    " / " marks the line break) line by line and fix the phrases until every line reads as a whole. Rewrite them after any change to the cuts.
-18. **No new skills here.** "Học phong cách kênh X", "quét video trên kênh", "train/tạo skill làm video như kênh X"
+19. **No new skills here.** "Học phong cách kênh X", "quét video trên kênh", "train/tạo skill làm video như kênh X"
    is the S2 sample-style job: pick 3–5 recent, typical videos of that channel or page and take the style from
    them together (S2), then keep it as a saved style when `nve style` exists. Never create or edit a skill (no
    skill-creator, no SKILL.md) in an nve workspace thread. If the user really wants a skill for something else,
    tell them in one line to open a new thread in another folder for it, and do not start it here.
+20. **Every video you hand over is made by `nve render`.** A template, a channel "DNA", a design kit or "làm như
+   mẫu" is rules for the storyboard: a user template (`custom/templates/`, `extends` + `rules.md`), user blocks, a
+   brand kit, taste. Scripts may only make **material** the storyboard uses (an overlay video or PNG, music, a
+   prepared source clip that then goes through ingest); never a script or ffmpeg that assembles, re-encodes,
+   joins a cover onto, or remixes the finished video, before or after `nve render` (a hook blocks writing videos
+   into `renders/`). The cover goes in `storyboard.cover` (`prepend` for the first second); music and sounds in
+   `tracks.audio`; speed and skin in `output.speed` and `style.skin`. When the user wants something the
+   storyboard cannot express, say so in one line and ask (do it the nve way, or go without), and report it as a
+   gap. Only a video made **outside** nve (an old video the user brings) goes through `nve finish <file>` before
+   you give it back; it never stands in for `nve render`.
 
 ## Workflow
 
 | Stage | Do | Command |
 |---|---|---|
 | S0 Doctor | Once per session (cloud: every thread). Tell the user only what is missing and what it costs them. On cloud, if a `network` host is BLOCKED, give the user the allowlist steps (`nve connect network`, `references/cloud.md`). | `nve doctor` |
-| First run (local) | If `~/.nve/venv` is missing or `nve where` shows no workspace: run `bash <this skill's base directory>/bin/nve-setup` **from the folder Claude Code is open in**. It installs nve's Python packages and makes that folder the workspace (home folder → `~/nve-studio`). Before it, tell the user in one line: first-time setup takes 1–5 minutes, and to click **Allow** when asked. After it, tell them in one line what is still missing (e.g. ffmpeg + the command), nothing else. | `nve-setup` |
+| First run (local) | If `~/.nve/venv` is missing or `nve where` shows no workspace: run `bash "<this skill's base directory>/bin/nve-setup"` **from the folder Claude Code is open in**. It installs nve's Python packages and makes that folder the workspace (home folder → `~/nve-studio`). Before it, tell the user in one line: first-time setup takes 1–5 minutes, and to click **Allow** when asked. After it, tell them in one line what is still missing (e.g. ffmpeg + the command), nothing else. | `nve-setup` |
 | Workspace | Found from the current folder, else the one remembered by the last `nve init`. To use another folder: `nve init <folder>`. | `nve where` |
-| Extra guides | When `<install>/pro/skills/` exists, read the first lines of each guide in it once per session and follow the one that covers a request (including `/nve <word>` requests not described here). When it does not exist, ignore this row. | see those guides |
+| Extra guides | Once per session run `nve guides`: it lists this edition's extra guides with their first lines (an empty list: ignore this row). Follow the one that covers a request (including `/nve <word>` requests not described here); read the whole file only then. | `nve guides` |
 | Google Drive | Claude Code on the computer only (not on claude.ai, where `nve drive` does not exist). For `/nve setup-gg-drive`, a video the user says is on Drive, a Drive link, or a result wanted on Drive: follow `references/drive.md`. | `nve drive status` |
 | New project | One project per video. Copy the user's files in. | `nve new <files…> --name "<name>"` |
 | S1 Ingest | Probe, transcribe (Scribe → whisper fallback), measure speech ratio, detect green screen. Read every `hint_*` / `next` field it returns; `hint_transcript` means a clip has no transcript: tell the user, never write one yourself. | `nve ingest <p> --language vi` |
@@ -95,7 +117,7 @@ every command prints JSON. **You decide; nve executes exactly what `storyboard.j
 | S3 Plan + style | Read the taste first (`nve taste prompt --template <id>`). Ask the style questions **once** (`references/style.md`), skipping what the taste answers; "mặc định" = template defaults + taste. Colours: `nve palette` (reference picture, a named colour, or automatic). Draft, then edit the storyboard yourself (cuts, hook title, stamps, cards, B-roll, keywords, music, CTA). Resolve every `lint` line. Show `storyboard.md` and wait for G1. | `nve plan draft <p> [--template …] [--strategy …]` then edit `storyboard.json`, `nve plan refresh <p>` |
 | S4 Preview | Stills with the look + text applied, from a fast low-res pass. Look at the sheet yourself first, fix problems, then show it and wait for G2. | `nve preview <p>` → `preview/sheet.jpg` |
 | S5–S8 Render | Cut + grade at full res, compose (HyperFrames → ffmpeg/ASS fallback), render ONE `final_vN.mp4` (+ `final_vN_cover.jpg` when `cover` is set; with `cover.prepend` the cover is also the first second of the video). Never overwrite earlier versions. `--phone` only if the user asks for a smaller copy. | `nve render <p>` |
-| S9 QC | Automatic after render (`renders/final_vN.qc.json`). Look at 2–3 frames of the final yourself before presenting. A clean QC frees the cut segments; when the user is done with a video or disk is short, `nve clean <p>` frees the rest of `work/` (renders kept). | `nve qc <p> renders/<file>` |
+| S9 QC | Automatic after render (`renders/final_vN.qc.json`): size, length, fps and codec against the plan, black or frozen picture, long silence, loudness, colour, and every asset with its licence. Fix `issues` before presenting (or tell the user what is left). Look at 2–3 frames of the final yourself before presenting. A clean QC frees the cut segments; when the user is done with a video or disk is short, `nve clean <p>` frees the rest of `work/` (renders kept). Deliver only `renders/final_vN.mp4` (rule 20). | `nve qc <p> renders/<file>` |
 
 Read the template's `rules.md` (`nve template show <id>` gives `_path`) before planning. Details:
 - `references/storyboard.md`: the storyboard format, blocks and their props, worked example.

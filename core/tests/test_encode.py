@@ -112,3 +112,46 @@ def test_brand_labels_an_untagged_stream_without_reencoding(tmp_path):
     assert (c["color_range"], c["color_space"], c["color_primaries"], c["color_transfer"]) == ("tv", "bt709", "bt709", "bt709")
     assert encode.probe(out)["video"]["extradata_hash"] != before   # the SPS now carries the labels
     assert encode.brand(out) == "ok"
+
+
+def _with_audio_hole(path, *, colour=()):
+    """A clip whose audio timestamps jump 1 s after packet 24 (~0.5 s), done on the packets (setts) so every
+    ffmpeg version keeps the hole; the AAC frames themselves stay back to back, as in the file that went wrong."""
+    tmp = path.with_suffix(".tmp.mp4")
+    ff("-f", "lavfi", "-i", "testsrc2=s=360x640:r=30:d=3", "-f", "lavfi", "-i", "sine=d=2:r=48000", "-ac", "2",
+       *colour, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-ar", "48000", tmp)
+    ff("-i", tmp, "-map", "0", "-c", "copy", "-bsf:a", "setts=ts='if(gte(N,24),TS+1/TB,TS)'", path)
+    tmp.unlink()
+    return path
+
+
+def test_brand_fills_a_hole_in_the_audio_timestamps(tmp_path):
+    # 1 s of audio packets missing but timestamps kept: VLC plays in sync, QuickTime and phones play the sound early
+    p = _with_audio_hole(tmp_path / "hole.mp4")
+    gaps = encode.audio_gaps(p)
+    assert len(gaps) == 1 and gaps[0][0] == pytest.approx(0.5, abs=0.03) and gaps[0][1] == pytest.approx(1.0, abs=0.03)
+    encode.brand(p)
+    assert encode.audio_gaps(p) == []
+    assert float(encode.probe(p)["audio"]["duration"]) == pytest.approx(3.0, abs=0.05)
+
+
+def test_no_audio_gaps_in_a_normal_file(tmp_path):
+    assert encode.audio_gaps(_body(tmp_path / "body.mp4")) == []
+
+
+def test_finish_fixes_a_video_made_outside_render(tmp_path):
+    # what a channel script made: JPEG colour (full range BT.601) and a hole in the audio timestamps
+    from nve.paths import NveError
+    from nve.stages import finish
+    src = tmp_path / "made-elsewhere.mp4"
+    _with_audio_hole(src, colour=("-vf", "format=yuvj420p"))
+    before = src.read_bytes()
+    res = finish(src)
+    out = tmp_path / "made-elsewhere_nve.mp4"
+    assert res["final"] == str(out) and src.read_bytes() == before            # the original is left alone
+    assert res["colour_fix"] == "convert" and res["audio_gaps_filled"] == 1
+    assert encode.colour(encode.probe(out)["video"]) == "ok" and encode.audio_gaps(out) == []
+    assert not [i for i in res["qc"]["issues"] if "colour" in i or "audio timestamps" in i]   # the test tone is quiet
+    assert (tmp_path / "made-elsewhere_nve.qc.json").exists()
+    with pytest.raises(NveError):
+        finish(src, src)

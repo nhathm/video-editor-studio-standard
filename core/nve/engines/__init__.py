@@ -1,4 +1,4 @@
-"""Engines are adapters that plug into a capability socket (transcribe, cut, key, compose).
+"""Engines are adapters that plug into a capability socket (transcribe, cut, key, denoise, compose).
 
 The preference chain per capability comes from INSTALL_ROOT/engines.json, can be pinned per
 workspace (studio.json "engines") or per storyboard ("engines"). The router tries each engine in
@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nve import edition
 from nve.engines import contracts
 from nve.paths import INSTALL_ROOT, NveError
 from nve.util import log
@@ -35,6 +36,10 @@ CODES: dict[str, str] = {
     "crashed": "it hit an unexpected error in nve",
     "not_installed": "this engine is not part of this nve",
 }
+
+
+# job["mode"] when a job leaves it out (engines with `modes` only run for jobs of their mode)
+DEFAULT_MODE: dict[str, str] = {"key": "chroma"}
 
 
 class EngineError(Exception):
@@ -60,6 +65,8 @@ class Ctx:
 class Engine:
     id = "base"
     capability = "none"
+    modes: tuple[str, ...] = ()   # job["mode"] values this engine handles; empty = any. Others skip it quietly.
+    feature: str | None = None    # nve.edition feature it needs; other editions skip it quietly (no note, no hint)
 
     def available(self, ctx: Ctx) -> tuple[bool, str | EngineError]:
         """(True, "") or (False, why). `why` is a short reason, or an EngineError to give it a code."""
@@ -80,9 +87,9 @@ class NoEngine(NveError):
 
 
 def _registry() -> dict[str, type[Engine]]:
-    from nve.engines import compose_ass, compose_hyperframes, cut_ffmpeg, key, transcribe
+    from nve.engines import compose_ass, compose_hyperframes, cut_ffmpeg, denoise, key, key_ai, transcribe
     out: dict[str, type[Engine]] = {}
-    for mod in (transcribe, cut_ffmpeg, key, compose_hyperframes, compose_ass):
+    for mod in (transcribe, cut_ffmpeg, key, key_ai, denoise, compose_hyperframes, compose_ass):
         for e in mod.ENGINES:
             out[f"{e.capability}.{e.id}"] = e
     return out
@@ -146,6 +153,10 @@ def run_capability(capability: str, job: dict, ctx: Ctx, only: str | None = None
         if cls is None:
             skip(eid, EngineError("not_installed", "not installed"))
             continue
+        if cls.modes and job.get("mode", DEFAULT_MODE.get(capability)) not in cls.modes and not only:
+            continue   # e.g. a green-screen keyer in a chain asked for background removal
+        if cls.feature and not edition.has(cls.feature):
+            continue   # not part of this edition: never mention it
         eng = cls()
         ok, why = eng.available(ctx)
         if not ok:

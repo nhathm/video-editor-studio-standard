@@ -1,7 +1,7 @@
 # Google Drive in / out (Claude Code on the user's computer only)
 
-For a user who drives nve from their phone with Remote Control: phone attachments are capped (~30 MB), so
-big videos come in and go out through Google Drive. Not available on claude.ai: `nve drive` does not exist
+For a user who drives nve from their phone with Remote Control, Google Drive is one way for videos to come in
+from the phone and go back out to it. Not available on claude.ai: `nve drive` does not exist
 there; never mention Drive transfer there.
 
 | Drive | On this computer (workspace) |

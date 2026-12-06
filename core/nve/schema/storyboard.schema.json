@@ -108,6 +108,14 @@
               "mute"
             ],
             "description": "mute = drop this clip's own sound (noisy clip without speech); music/SFX carry the audio"
+          },
+          "denoise": {
+            "enum": [
+              "reduce",
+              "remove",
+              "off"
+            ],
+            "description": "Background noise in this clip's sound (ADR 062). reduce = clear voice, background about 18 dB quieter (set by plan draft when ingest measured noise); remove = background out (e.g. when music goes over it); off or absent = original sound"
           }
         }
       }
@@ -287,6 +295,14 @@
               "transcript": {
                 "type": "string",
                 "description": "voice: word transcript of the clip (project-relative); its words become captions at `at`"
+              },
+              "license": {
+                "type": "string",
+                "description": "licence of a file you put in the project (CC0-1.0, CC-BY-4.0, own, unknown, …); QC lists it and warns on unknown"
+              },
+              "credit": {
+                "type": "string",
+                "description": "the credit line its licence asks for (CC BY): goes to renders/final_vN.credits.txt"
               }
             }
           }
@@ -307,6 +323,13 @@
     },
     "gates": {
       "type": "object"
+    },
+    "gate_hashes": {
+      "type": "object",
+      "description": "written by nve: the storyboard content hash each gate was approved for (ADR 061); do not edit",
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "cover": {
       "type": "object",

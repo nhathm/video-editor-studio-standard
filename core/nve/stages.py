@@ -10,12 +10,29 @@ import shutil
 from pathlib import Path
 
 from nve import compose_plan, registry, storyboard as SB, taste, timeline
-from nve.engines import Ctx, run_capability
+from nve.engines import Ctx, chain, run_capability
+from nve.engines import denoise
 from nve.paths import NveError
 from nve.project import Project
 from nve.util import dump_json, duration, log, media_info, run
 
 LABELS_VI = {"cut_strategy": {"speech": "theo lời nói", "visual": "theo hình", "beat": "theo nhịp nhạc", "hybrid": "kết hợp"}}
+
+
+def _elevenlabs_reachable(ctx: Ctx) -> bool:
+    """False when doctor's network check found api.elevenlabs.io blocked (claude.ai without the allowlist)."""
+    return ((ctx.env or {}).get("network") or {}).get("api.elevenlabs.io") is not False
+
+
+def _better_transcripts(ctx: Ctx) -> str:
+    """What to offer for a better transcript. On claude.ai Free no domain can be added, so ElevenLabs is out of
+    reach there: never send that user to the allowlist (a 1.0.13 chat told a Free user to add api.elevenlabs.io)."""
+    if _elevenlabs_reachable(ctx):
+        return ("Offer: `nve connect elevenlabs` (Scribe, best for Vietnamese and noisy audio), then `nve ingest` "
+                "again.")
+    return ("ElevenLabs is blocked in this sandbox: do not suggest a key or adding a domain (the claude.ai Free plan "
+            "cannot add domains); mention the allowlist only if the user says they are on Claude Pro or higher. "
+            "Offer captions from the words the user pastes instead.")
 
 
 # ───────────────────────── S1 ingest ─────────────────────────
@@ -40,6 +57,8 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
                 except NveError as e:
                     info["transcript_error"] = str(e)
                     log(f"no transcript for {s['id']}: {e}")
+        if info["kind"] == "video" and info["has_audio"] and transcribe != "no" and tpath.exists():
+            _retry_on_denoised(prj, ctx, s, tpath, language, info)
         if info.get("transcript"):
             eng = _transcript_engine(prj.p(info["transcript"]))
             info.setdefault("transcript_engine", eng)
@@ -51,6 +70,7 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
             info["greenscreen"] = detect_greenscreen(path, info)
         if info["kind"] == "video" and info["has_audio"]:
             info["loudness_lufs"] = loudness(path)
+            info["noise"] = denoise.measure_noise(path)
         words = timeline.load_words(prj.p(info["transcript"])) if info.get("transcript") else []
         if info["kind"] == "video" and info["has_audio"] and not words:
             # no transcript engine worked, or the one that ran heard no words (noise, music, a quiet voice):
@@ -92,6 +112,14 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
         out["greenscreen_sources"] = gs
         out["hint_greenscreen"] = ("Green screen detected: plan draft turns on style.key and a default background. "
                                    "Look at a frame: if text on products reads backwards (front camera), set output.flip.")
+    noisy = [x["id"] for x in out["sources"] if (x.get("noise") or {}).get("noisy")]
+    if noisy:
+        out["denoise_sources"] = noisy
+        out["hint_denoise"] = (
+            "Background noise measured on " + ", ".join(noisy) + ": plan draft sets sources[].denoise = \"reduce\" "
+            "(clear voice, background about 18 dB quieter, some air kept). Say so in one line when you show the plan; "
+            "do not ask. The user may switch a clip to \"remove\" (background out, e.g. when music goes over it) or "
+            "\"off\" (original sound).")
     lost = [x for x in out["sources"] if x.get("transcript_error") or x.get("transcript_empty")]
     if lost:
         out["transcript_missing"] = [{"source": x["id"], "engine": x.get("transcript_engine"),
@@ -101,13 +129,13 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
             "No usable transcript for " + ", ".join(x["id"] for x in lost) + ". Tell the user in one line, with the "
             "engine error if there is one: captions and word-level cuts need a transcript, so the edit cuts on pauses "
             "only. Sound is heard on speech_ratio_estimated of the clip: if that clip is someone talking, the speech "
-            "engine could not make out the words (noise, music, a quiet or distant voice). Offer: `nve connect "
-            "elevenlabs` (Scribe, best for Vietnamese and noisy audio), then `nve ingest` again. Do not retry other "
-            "engines by hand and do not write a transcript yourself. If the clip is not someone talking (B-roll, "
-            "music), say nothing about it and ask whether to mute its sound instead.")
+            "engine could not make out the words (noise, music, a quiet or distant voice). " + _better_transcripts(ctx)
+            + " Do not retry other engines by hand and do not write a transcript yourself. If the clip is not "
+            "someone talking (B-roll, music), say nothing about it and ask whether to mute its sound instead.")
     if any(x.get("needs_review") for x in out["sources"]):
         out["next"] = ("Transcript came from whisper: proof-read it before planning "
-                       "(`nve transcript show`, write the corrections file, `nve transcript check`).")
+                       "(`nve transcript show`, write the corrections file, `nve transcript check`)."
+                       + ("" if _elevenlabs_reachable(ctx) else " " + _better_transcripts(ctx)))
     out["suggested_template"] = {"speech": "core:talking-head", "hybrid": "core:talking-head", "visual": "core:product-ad"}[out["suggested_strategy"]]
     dump_json(prj.p("analysis", "ingest.json"), out)
     prj.log("ingest", [f"{x['id']}: {x['kind']} {x.get('width', '')}x{x.get('height', '')} {x['duration']}s"
@@ -321,6 +349,16 @@ def analyze_shots(prj: Project, threshold: float = 0.3) -> dict:
 
 
 # ───────────────────────── S3 plan ─────────────────────────
+def output_fps(src: float) -> int:
+    """The source's frame rate family (audit A-05): 23.976/24 -> 24, 25 -> 25, 29.97/30 -> 30; 48/50/60 -> half
+    (short-form apps play 30 at most). Unknown -> 30."""
+    if not src or src <= 0:
+        return 30
+    while src > 31:
+        src /= 2
+    return min((24, 25, 30), key=lambda f: abs(f - src))
+
+
 def plan_draft(prj: Project, ctx: Ctx, template_id: str | None = None, strategy: str | None = None,
                overwrite: bool = False) -> dict:
     if prj.storyboard_path.exists() and not overwrite:
@@ -335,9 +373,10 @@ def plan_draft(prj: Project, ctx: Ctx, template_id: str | None = None, strategy:
     d = tpl.get("defaults", {})
     o = {**d.get("output", {})}
     first_vid = next((x for x in ing["sources"] if x["kind"] == "video"), None)
-    if first_vid and not o.get("fps"):
-        o["fps"] = 30 if first_vid["fps"] > 26 else 25
-    sources = [{"id": x["id"], "path": x["rel"], "kind": x["kind"], **({"transcript": x["transcript"]} if x.get("transcript") else {})}
+    if not o.get("fps"):
+        o["fps"] = output_fps(first_vid["fps"]) if first_vid else 30
+    sources = [{"id": x["id"], "path": x["rel"], "kind": x["kind"], **({"transcript": x["transcript"]} if x.get("transcript") else {}),
+                **({"denoise": "reduce"} if (x.get("noise") or {}).get("noisy") else {})}
                for x in ing["sources"] if x["kind"] in ("video", "image")]
     video = []
     if strategy in ("speech", "hybrid"):
@@ -405,6 +444,7 @@ def refresh(prj: Project, ctx: Ctx) -> dict:
     errs = SB.validate(sb)
     if errs:
         raise NveError("storyboard.json is invalid:\n" + "\n".join(errs))
+    reopened = _sync_gates(prj, sb)
     words = SB.words_out(prj.path, sb)
     dump_json(prj.p("analysis", "words_out.json"), words)
     prj.p("storyboard.md").write_text(SB.to_markdown(prj.path, sb, LABELS_VI), encoding="utf-8")
@@ -414,8 +454,24 @@ def refresh(prj: Project, ctx: Ctx) -> dict:
     if lines:
         with prj.p("storyboard.md").open("a", encoding="utf-8") as f:
             f.write("\n## Caption lines\n\n" + "\n".join(f"{k + 1}. {x}" for k, x in enumerate(lines)) + "\n")
-    return {"duration": dur, "words": len(words), "overlays": len(sb["tracks"].get("overlay", [])),
-            "caption_lines": lines, "lint": SB.lint(sb, dur), "taste_warnings": taste_warnings(sb, dur, ctx)}
+    res = {"duration": dur, "words": len(words), "overlays": len(sb["tracks"].get("overlay", [])),
+           "caption_lines": lines, "lint": SB.lint(sb, dur), "taste_warnings": taste_warnings(sb, dur, ctx)}
+    if reopened:
+        res["gates_reopened"] = reopened
+        res["hint_gates"] = (f"The storyboard changed after the user approved {', '.join(reopened)}: show the change "
+                             "(and a new preview) and ask again before rendering.")
+    return res
+
+
+def _sync_gates(prj: Project, sb: dict) -> list[str]:
+    """Reopen gates whose storyboard changed since approval (ADR 061); saves the storyboard when anything moved."""
+    before = json.dumps(sb.get("gates"), sort_keys=True), json.dumps(sb.get(SB.HASH_KEY), sort_keys=True)
+    reopened = SB.sync_gates(sb)
+    if (json.dumps(sb.get("gates"), sort_keys=True), json.dumps(sb.get(SB.HASH_KEY), sort_keys=True)) != before:
+        dump_json(prj.storyboard_path, sb)
+    if reopened:
+        prj.log("gates reopened", [f"storyboard changed after approval: {', '.join(reopened)}"])
+    return reopened
 
 
 def caption_lines(sb: dict, words: list[dict], dur: float, ctx: Ctx) -> list[str]:
@@ -448,6 +504,63 @@ def taste_warnings(sb: dict, duration: float, ctx: Ctx) -> list[str]:
 
 
 # ───────────────────────── S5-S8 cut + compose ─────────────────────────
+def denoised_audio(prj: Project, ctx: Ctx, src: dict, mode: str) -> tuple[str, str] | None:
+    """(path, engine) of a source's sound with the background lowered ("reduce") or removed ("remove"), made once by
+    the denoise socket and cached in analysis/denoise/ until the source, the mode or the engine chain changes.
+    None when no denoise engine could do it: the clip keeps its original sound and a note says so (ADR 062)."""
+    path = prj.p(src["path"])
+    out = prj.p("analysis", "denoise", f"{src['id']}.{mode}.wav")
+    meta = out.with_suffix(".json")
+    st = path.stat()
+    sig = {"mode": mode, "attn_db": denoise.ATTN_DB[mode], "src_size": st.st_size, "src_mtime": int(st.st_mtime),
+           "chain": chain("denoise", ctx)}
+    try:
+        old = json.loads(meta.read_text())
+    except (OSError, ValueError):
+        old = {}
+    if out.exists() and old.get("sig") == sig:
+        return str(out), old["engine"]
+    try:
+        res = run_capability("denoise", {"src": str(path), "out": str(out), "work": str(prj.p("work")), "mode": mode}, ctx)
+    except NveError as e:
+        msg = f"denoise {src['id']}: no engine could clean the sound, kept the original ({str(e).splitlines()[0][:160]})"
+        log(msg)
+        ctx.notes.append(msg)
+        return None
+    dump_json(meta, {"sig": sig, "engine": res["engine"], "seconds": res.get("seconds")})
+    log(f"denoise {src['id']} ({mode}) with {res['engine']}: {res.get('seconds', '?')}s")
+    return str(out), res["engine"]
+
+
+def _retry_on_denoised(prj: Project, ctx: Ctx, src: dict, tpath: Path, language: str | None, info: dict) -> None:
+    """A transcript with no words (whisper often hears nothing, or only a made-up sentence, in a noisy clip): run the
+    transcript once more on the denoised sound. On the eval clip IMG_3367 this turned 0 words into a usable transcript
+    (docs/notes/denoise-eval.md); the original sound stays the first try because denoising does not help whisper
+    every time. Done once per transcript: the retried file says `"audio": "denoised"`."""
+    try:
+        data = json.loads(tpath.read_text())
+    except (OSError, ValueError):
+        return
+    if data.get("audio") == "denoised" or any(w.get("type", "word") == "word" for w in data.get("words", [])):
+        return
+    got = denoised_audio(prj, ctx, src, "reduce")
+    if not got:
+        return
+    try:
+        res = run_capability("transcribe", {"src": got[0], "out": str(tpath), "work": str(prj.p("work")),
+                                            "language": language}, ctx)
+    except NveError as e:
+        log(f"transcript retry on the denoised sound of {src['id']} failed: {e}")
+        return
+    data = json.loads(tpath.read_text())
+    data.update(audio="denoised", denoise_engine=got[1])
+    tpath.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    info["transcript"] = f"analysis/transcripts/{src['id']}.json"
+    info["transcript_engine"] = res["engine"]
+    info["transcript_audio"] = "denoised"
+    log(f"{src['id']}: no words on the original sound; {res.get('words', 0)} words on the denoised sound")
+
+
 def _segments(prj: Project, sb: dict, xfades: list | None = None) -> list[dict]:
     o = sb["output"]
     infos = {s["id"]: s for s in json.loads(prj.p("analysis", "ingest.json").read_text())["sources"]}
@@ -484,17 +597,63 @@ def cut(prj: Project, ctx: Ctx, proxy: bool = False) -> dict:
            "skin": bool(st.get("skin")), "proxy": proxy, "work": str(prj.p("work", f"segs_{name}")),
            "out": str(prj.p("work", f"{name}.mp4"))}
     job["flip"] = bool(o.get("flip"))
+    used = _denoise_segments(prj, ctx, sb, job["segments"])
     res = run_capability("cut", job, ctx)
+    if used:
+        res["denoise"] = used
     words = SB.words_out(prj.path, sb)
     dump_json(prj.p("work", "words.json"), words)
     res["duration"] = duration(Path(res["out"]))
     key = st.get("key") or {}
     if key.get("enabled"):
         person = prj.p("work", f"person_{name}.webm")
-        kres = run_capability("key", {"src": res["out"], "out": str(person), "width": W, "height": H, "fps": o["fps"],
-                                      "screen": key.get("screen")}, ctx)
-        res["person"], res["key_engine"] = str(person), kres["engine"]
+        kjob = {"src": res["out"], "out": str(person), "width": W, "height": H, "fps": o["fps"],
+                "screen": key.get("screen"), "mode": key.get("mode") or "chroma"}
+        res["person"], res["key_engine"] = str(person), _key_cached(kjob, ctx)
     return res
+
+
+def _denoise_segments(prj: Project, ctx: Ctx, sb: dict, segs: list[dict]) -> dict:
+    """Point each segment of a source with `denoise` "reduce"/"remove" at that source's denoised sound
+    (segment["audio_path"]); the cut reads the sound from there and the picture from the clip. Returns
+    {source: {"mode", "engine"}} for the sources that got it."""
+    srcs = {s["id"]: s for s in sb["sources"]}
+    used: dict = {}
+    for seg in segs:
+        src = srcs.get(seg["src"]) or {}
+        mode = src.get("denoise")
+        if mode not in denoise.ATTN_DB or not seg.get("has_audio") or seg.get("kind") != "video":
+            continue
+        if seg["src"] not in used:
+            got = denoised_audio(prj, ctx, src, mode)
+            used[seg["src"]] = {"mode": mode, "engine": got[1], "path": got[0]} if got else None
+        if used[seg["src"]]:
+            seg["audio_path"] = used[seg["src"]]["path"]
+    return {k: {"mode": v["mode"], "engine": v["engine"]} for k, v in used.items() if v}
+
+
+def _key_cached(kjob: dict, ctx: Ctx) -> str:
+    """Run the key, or reuse the last one when the cut picture and the key settings are unchanged: a storyboard
+    edit that only touches the background, the person's size or the text must not wait minutes for the matte again."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(kjob["src"], "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    sig = {k: v for k, v in kjob.items() if k not in ("src", "out")}
+    sig["src_sha256"] = h.hexdigest()
+    sig["chain"] = chain("key", ctx)
+    meta = Path(kjob["out"]).with_suffix(".json")
+    try:
+        old = json.loads(meta.read_text())
+    except (OSError, ValueError):
+        old = {}
+    if Path(kjob["out"]).exists() and old.get("sig") == sig:
+        log(f"key: reusing {Path(kjob['out']).name} (cut and key settings unchanged)")
+        return old["engine"]
+    kres = run_capability("key", kjob, ctx)
+    dump_json(meta, {"sig": sig, "engine": kres["engine"]})
+    return kres["engine"]
 
 
 def _render_plan(prj: Project, ctx: Ctx, cut_path: Path, scale: float = 1.0, person: str | None = None) -> dict:
@@ -509,6 +668,7 @@ def _render_plan(prj: Project, ctx: Ctx, cut_path: Path, scale: float = 1.0, per
 
 def preview(prj: Project, ctx: Ctx, times: list[float] | None = None) -> dict:
     sb = prj.load_storyboard()
+    _sync_gates(prj, sb)
     if not (sb.get("gates") or {}).get("plan"):
         log("note: the plan gate is not approved yet; this preview is for discussion")
     c = cut(prj, ctx, proxy=True)
@@ -540,6 +700,17 @@ def preview(prj: Project, ctx: Ctx, times: list[float] | None = None) -> dict:
             "taste_warnings": taste_warnings(sb, plan["duration"], ctx)}
 
 
+def _label_font(size: int = 16):
+    """A font with Vietnamese marks for contact-sheet labels (PIL's default font draws "ẢNH BÌA" as boxes)."""
+    from PIL import ImageFont
+    from nve import assetlib
+    f = assetlib.font_file("Be Vietnam Pro", ("SemiBold", "Bold"))
+    try:
+        return ImageFont.truetype(str(f), size) if f else ImageFont.load_default()
+    except OSError:
+        return ImageFont.load_default()
+
+
 def make_sheet(stills: list[Path], times: list[float], out: Path) -> Path:
     from PIL import Image, ImageDraw
     ims = [Image.open(p).convert("RGB") for p in stills]
@@ -551,11 +722,12 @@ def make_sheet(stills: list[Path], times: list[float], out: Path) -> Path:
     rows = math.ceil(len(ims) / cols)
     sheet = Image.new("RGB", (cols * tw, rows * (th + 28)), (20, 20, 24))
     d = ImageDraw.Draw(sheet)
+    font = _label_font()
     for k, (im, t) in enumerate(zip(ims, times)):
         x, y = (k % cols) * tw, (k // cols) * (th + 28)
         sheet.paste(im.resize((tw, th)), (x, y + 28))
         label = "ẢNH BÌA (cover)" if t == "cover" else f"{int(t // 60)}:{t % 60:05.2f}"
-        d.text((x + 8, y + 7), f"{k + 1}. {label}", fill=(255, 220, 90))
+        d.text((x + 8, y + 4), f"{k + 1}. {label}", fill=(255, 220, 90), font=font)
     out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out, quality=88)
     return out
@@ -648,6 +820,11 @@ def clean(prj: Project, only_segments: bool = False) -> dict:
 
 def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> dict:
     sb = prj.load_storyboard()
+    reopened = _sync_gates(prj, sb)
+    if reopened and not force:
+        raise NveError(f"The storyboard changed after the user approved it ({', '.join(reopened)} reopened). Show "
+                       "the change, run `nve preview`, and approve again; or pass --force if the user said to render "
+                       "right away.")
     gates = sb.get("gates") or {}
     if not force and not gates.get("plan"):
         raise NveError("The plan is not approved yet (gate G1). Approve with `nve approve plan`, or pass --force "
@@ -659,10 +836,13 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
     plan = _render_plan(prj, ctx, Path(c["out"]), person=c.get("person"))
     name = prj.next_render_name()
     out = prj.p("renders", f"{name}.mp4")
+    snap = prj.p("renders", f"{name}.storyboard.json")   # what this version was made from (`nve diff`)
+    dump_json(snap, sb)
     cover = sb.get("cover") or {}
     body = prj.p("work", f"{name}_body.mp4") if cover.get("prepend") and cover.get("text") else out
     res = run_capability("compose", {"plan": plan, "work": str(prj.p("work")), "out": str(body)}, ctx)
-    result = {"final": str(out), "engine": res["engine"], "cut_engine": c["engine"], "key_engine": c.get("key_engine"),
+    result = {"final": str(out), "storyboard": str(snap), "storyboard_hash": SB.content_hash(sb), "engine": res["engine"], "cut_engine": c["engine"], "key_engine": c.get("key_engine"),
+              **({"denoise": c["denoise"]} if c.get("denoise") else {}),
               "warnings": plan["warnings"], "notes": list(ctx.notes)}
     cj = make_cover(prj, ctx, plan, sb, prj.p("renders", f"{name}_cover.jpg"), "work/cover")
     if cj:
@@ -681,14 +861,20 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
              "-pix_fmt", "yuv420p", *encode.BT709, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(ph)])
         encode.brand(ph, "160k")
         result["phone"] = str(ph)
-    result["qc"] = qc(prj, out, sb)
+    from nve import licences
+    plans = [plan] + ([_cover_plan(plan, cover, ctx.workspace)] if cj else [])
+    used = licences.used(plans, sb, prj.path, ctx.workspace)
+    credit_lines = licences.credits(used, plan.get("credits"))
+    result["qc"] = qc(prj, out, sb, assets=used)
     if not result["qc"]["issues"]:   # the segments are only needed to redo this render: free the disk
         result["cleaned"] = clean(prj, only_segments=True)
-    if plan.get("credits"):
+    if credit_lines:
         cf = prj.p("renders", f"{name}.credits.txt")
-        cf.write_text("\n".join(plan["credits"]) + "\n", encoding="utf-8")
-        result["credits"] = plan["credits"]
+        cf.write_text("\n".join(credit_lines) + "\n", encoding="utf-8")
+        result["credits"] = credit_lines
         result["credits_note"] = "Paste these lines into the post description (license requirement)."
+    if result["qc"]["warnings"]:
+        result["licence_warnings"] = result["qc"]["warnings"]
     prj.log(f"render {name}", [f"compose engine {res['engine']}, cut engine {c['engine']}",
                                f"cover: {'prepended ' if result.get('cover_prepended_s') else ''}{result.get('cover', 'none')}",
                                f"QC: {result['qc']['summary']}"] + plan["warnings"] + ctx.notes)
@@ -696,22 +882,105 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
 
 
 # ───────────────────────── S9 QC ─────────────────────────
-def qc(prj: Project, video: Path, sb: dict | None = None) -> dict:
+QC_BLACK_S = 1.0      # black picture this long is a defect (audit A-02)
+QC_FREEZE_S = 2.0     # a video range standing still this long (photos, freezes and the cover excluded)
+QC_SILENCE_S = 3.0    # no sound this long (the silent prepended cover excluded)
+QC_DURATION_TOL = 0.25
+
+
+def _spans(text: str, start: str, end: str, total: float) -> list[list[float]]:
+    """[start, end] pairs from ffmpeg detect filters' log lines; a span still open at the end runs to `total`."""
+    out, cur = [], None
+    for m in re.finditer(rf"({start}|{end})\s*[:=]\s*(-?[\d.]+)", text):
+        if re.fullmatch(start, m.group(1)):
+            cur = float(m.group(2))
+        elif cur is not None:
+            out.append([round(cur, 2), round(float(m.group(2)), 2)])
+            cur = None
+    if cur is not None:
+        out.append([round(cur, 2), round(total, 2)])
+    return out
+
+
+def _uncovered(span: list[float], covered: list[list[float]]) -> float:
+    """Seconds of `span` outside every `covered` span."""
+    a, b = span
+    inside, end = 0.0, a
+    for c0, c1 in sorted(covered):
+        lo, hi = max(c0, end), min(c1, b)
+        if hi > lo:
+            inside += hi - lo
+            end = hi
+    return round(b - a - inside, 3)
+
+
+def planned(sb: dict) -> dict:
+    """What the storyboard says the render should be: length (with the prepended cover), fps, size, and the
+    output spans that are meant to stand still (cover, photos, freeze frames)."""
+    o = sb["output"]
+    segs = timeline.segments(sb["tracks"]["video"], o.get("speed", 1.0), o["fps"]) if sb["tracks"]["video"] else []
+    cover = sb.get("cover") or {}
+    lead = float(cover.get("seconds", 1.0)) if cover.get("prepend") and cover.get("text") else 0.0
+    kinds = {s["id"]: s.get("kind", "video") for s in sb["sources"]}
+    still = ([[0.0, lead]] if lead else []) + [
+        [lead + s["out_start"], lead + s["out_start"] + s["out_dur"]] for s in segs
+        if s.get("hold") or kinds.get(s["src"]) == "image"]
+    return {"duration": round(lead + sum(s["out_dur"] for s in segs), 3), "fps": o["fps"], "width": o["width"],
+            "height": o["height"], "still": still, "silent": [[0.0, lead]] if lead else []}
+
+
+def qc(prj: Project | None, video: Path, sb: dict | None = None, assets: list[dict] | None = None) -> dict:
+    """Technical checks of a rendered file against its plan, plus the licence of every asset it uses
+    (`assets`, from render; a re-run keeps the list of the last QC of this file). Without a project (`nve
+    finish` on a file made elsewhere) there is no plan to compare with and the report goes next to the file."""
+    from nve import licences
+    old = prj.p("renders", f"{video.stem}.qc.json") if prj else video.with_name(f"{video.stem}.qc.json")
+    if assets is None and old.exists():
+        assets = json.loads(old.read_text()).get("assets")
+    snap = video.with_name(f"{video.stem}.storyboard.json")
+    if snap.exists():   # the storyboard this render was made from, not the one edited since (ADR 061)
+        sb = json.loads(snap.read_text())
     info = media_info(video)
-    r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-af", "ebur128=peak=true", "-f", "null", "-"], check=False)
-    tail = (r.stderr or "")[-1500:]
+    total = info["duration"]
+    r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video),
+             "-vf", f"scale=270:-2,blackdetect=d={QC_BLACK_S}:pic_th=0.98,freezedetect=n=-60dB:d={QC_FREEZE_S}",
+             "-af", f"ebur128=peak=true,silencedetect=n=-50dB:d={QC_SILENCE_S}", "-f", "null", "-"], check=False)
+    log_ = r.stderr or ""
+    tail = log_[-1500:]
     lufs = re.search(r"I:\s+(-?[\d.]+) LUFS", tail)
     peak = re.search(r"Peak:\s+(-?[\d.]+) dBFS", tail)
-    res = {"duration": info["duration"], "width": info.get("width"), "height": info.get("height"), "fps": info.get("fps"),
-           "has_audio": info["has_audio"], "size_mb": round(video.stat().st_size / 1e6, 1),
-           "lufs": float(lufs.group(1)) if lufs else None, "true_peak": float(peak.group(1)) if peak else None, "issues": []}
-    if sb:
-        o = sb["output"]
-        if (res["width"], res["height"]) != (o["width"], o["height"]):
-            res["issues"].append(f"size {res['width']}x{res['height']} != planned {o['width']}x{o['height']}")
+    res = {"duration": total, "width": info.get("width"), "height": info.get("height"), "fps": info.get("fps"),
+           "codec": info.get("codec"), "has_audio": info["has_audio"], "size_mb": round(video.stat().st_size / 1e6, 1),
+           "lufs": float(lufs.group(1)) if lufs else None, "true_peak": float(peak.group(1)) if peak else None,
+           "black": _spans(log_, "black_start", "black_end", total),
+           "frozen": _spans(log_, "lavfi.freezedetect.freeze_start", "lavfi.freezedetect.freeze_end", total),
+           "silent": _spans(log_, "silence_start", "silence_end", total), "issues": [], "warnings": []}
+    plan = planned(sb) if sb else None
+    if plan:
+        res["planned"] = {k: plan[k] for k in ("duration", "fps", "width", "height")}
+        if sb:
+            res["storyboard_hash"] = SB.content_hash(sb)
+        if (res["width"], res["height"]) != (plan["width"], plan["height"]):
+            res["issues"].append(f"size {res['width']}x{res['height']} != planned {plan['width']}x{plan['height']}")
+        if abs(total - plan["duration"]) > QC_DURATION_TOL:
+            res["issues"].append(f"length {total}s != planned {plan['duration']}s")
+        if res["fps"] and abs(res["fps"] - plan["fps"]) > 0.05:
+            res["issues"].append(f"{res['fps']} fps != planned {plan['fps']} fps")
+    if res["codec"] not in ("h264", "hevc"):
+        res["issues"].append(f"video codec {res['codec']} (phones and apps expect H.264)")
+    for a, b in res["black"]:
+        res["issues"].append(f"black picture {a}-{b}s")
+    for a, b in res["frozen"]:
+        if _uncovered([a, b], plan["still"] if plan else []) >= QC_FREEZE_S:
+            res["issues"].append(f"picture frozen {a}-{b}s")
+    for a, b in res["silent"]:
+        if _uncovered([a, b], plan["silent"] if plan else []) >= QC_SILENCE_S:
+            res["issues"].append(f"no sound {a}-{b}s")
     if not res["has_audio"]:
         res["issues"].append("no audio stream")
     from nve import encode
+    for a, g in encode.audio_gaps(video)[:3]:
+        res["issues"].append(f"audio timestamps jump {g}s at {a}s (sound runs early in QuickTime and on phones)")
     v = encode.probe(video).get("video") or {}
     res["colour"] = f"{v.get('pix_fmt')} {v.get('color_range')}/{v.get('color_space')}/{v.get('color_primaries')}"
     if encode.colour(v) != "ok":
@@ -720,10 +989,47 @@ def qc(prj: Project, video: Path, sb: dict | None = None) -> dict:
         res["issues"].append(f"loudness {res['lufs']} LUFS (target -14)")
     if res["true_peak"] is not None and res["true_peak"] > -1.0:
         res["issues"].append(f"true peak {res['true_peak']} dBTP (limit -1)")
-    res["summary"] = (f"{res['duration']}s {res['width']}x{res['height']} {res['size_mb']} MB, "
-                      f"{res['lufs']} LUFS, peak {res['true_peak']}") + (f", ISSUES: {'; '.join(res['issues'])}" if res["issues"] else ", OK")
-    dump_json(prj.p("renders", f"{video.stem}.qc.json"), res)
+    if assets is not None:
+        res["assets"] = assets
+        res["warnings"] = licences.warnings(assets)
+    res["summary"] = (f"{res['duration']}s {res['width']}x{res['height']} {res['fps']} fps {res['size_mb']} MB, "
+                      f"{res['lufs']} LUFS, peak {res['true_peak']}") + (f", ISSUES: {'; '.join(res['issues'])}" if res["issues"] else ", OK") \
+        + (f", {len(res['warnings'])} licence warning(s)" if res["warnings"] else "")
+    dump_json(old, res)
     return res
+
+
+def finish(src: Path, out: Path | None = None, prj: Project | None = None) -> dict:
+    """The last step of `nve render` (`encode.brand`: BT.709 tv-range colour, holes in the audio timestamps
+    filled, FFmpeg traces replaced by nve's) and its QC, for a video made outside `nve render`, e.g. by a
+    channel script. Writes `out` (default `<name>_nve.mp4` next to it); the original is never touched."""
+    from nve import encode
+    src = Path(src).resolve()
+    if not src.is_file():
+        raise NveError(f"{src} is not a file")
+    out = Path(out).resolve() if out else src.with_name(f"{src.stem}_nve.mp4")
+    if out == src:
+        raise NveError("nve finish writes a new file; give an output path other than the input")
+    info = encode.probe(src)
+    if not info.get("video"):
+        raise NveError(f"{src.name} has no video stream")
+    before = {"colour": encode.colour(info["video"]), "audio_gaps": encode.audio_gaps(src)}
+    shutil.copy2(src, out)
+    verdict = encode.brand(out)
+    if encode.frames(out) != encode.frames(src):
+        out.unlink(missing_ok=True)
+        raise NveError(f"finishing {src.name} lost frames; the original is unchanged")
+    return {"final": str(out), "source": str(src), "before": before, "colour_fix": verdict,
+            "audio_gaps_filled": len(before["audio_gaps"]), "qc": qc(prj, out)}
+
+
+def diff(prj: Project, a: str, b: str | None = None) -> dict:
+    """What changed between two rendered versions, or between a version and the current storyboard."""
+    na, sa = prj.storyboard_of(a)
+    nb, sbb = prj.storyboard_of(b)
+    changes = SB.diff(sa, sbb)
+    return {"from": na, "to": nb, "from_hash": SB.content_hash(sa), "to_hash": SB.content_hash(sbb),
+            "same": not changes, "changes": changes}
 
 
 def approve(prj: Project, gate: str, reopen: bool = False) -> dict:

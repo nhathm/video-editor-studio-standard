@@ -1,0 +1,4 @@
+# RNNoise C library (inside the pyrnnoise wheel), the denoise socket's light fallback (ADR 062).
+# Locked and installed with --no-deps: nve calls the library with ctypes and needs none of pyrnnoise's Python
+# dependencies (matplotlib, audiolab).
+pyrnnoise

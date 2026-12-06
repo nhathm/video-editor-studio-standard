@@ -30,6 +30,9 @@ from the storyboard.
   Mention it in the project log line you give the user.
 - One-off: `projects/<p>/work/scripts/`.
 - Never in the install folder. In Claude Code a hook blocks such writes; on cloud this rule is on you.
+- A script makes material for the storyboard, never the finished video (SKILL.md rule 20): no `after_render`
+  step that re-encodes, joins or remixes `renders/final_vN.mp4`. A channel template or "DNA" is a user
+  template + `rules.md` + blocks/brand kit, rendered by `nve render` like any other.
 
 ## Brand kits
 

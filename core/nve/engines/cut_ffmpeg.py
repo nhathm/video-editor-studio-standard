@@ -63,8 +63,13 @@ class FfmpegCut(Engine):
                 vf = (f"{pre}setpts=PTS-STARTPTS,{fit},minterpolate=fps={FPS / sp:.4f}:mi_mode=mci:mc_mode=aobmc:"
                       f"me_mode=bidir:vsbmc=1,setpts=PTS/{sp:.5f},fps={FPS}")
             else:
-                inp = ["-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"]]
-                vf = f"{pre}setpts=(PTS-STARTPTS)/{sp:.5f},fps={FPS},{fit}"
+                # Seek a little before `in` and keep the input clock: PTS-STARTPTS would put the first frame *after*
+                # `in` at 0, and on variable-frame-rate phone footage (gaps of 50-150 ms) the whole segment's
+                # picture then runs ahead of its sound. fps picks, for each output tick, the frame on screen then.
+                ss = max(0.0, s["in"] - 0.5)
+                lead = s["in"] - ss
+                inp = ["-ss", f"{ss:.3f}", "-t", f"{lead + src_d + 0.15:.3f}", "-i", s["path"]]
+                vf = f"{pre}setpts=(PTS-{lead:.4f}/TB)/{sp:.5f},fps={FPS}:start_time=0,{fit}"
             enc = [*codec, "-r", str(FPS)]
             fx = s.get("fx") or []
             ffx = effects.ffmpeg_chain(fx, FPS)          # filter effects run in ffmpeg, after the colour look
@@ -93,8 +98,9 @@ class FfmpegCut(Engine):
                 af = ",".join(x for x in (atempo_chain(sp), "aresample=48000", "aformat=channel_layouts=stereo",
                                           "afade=t=in:d=0.03", f"afade=t=out:st={max(0, d - 0.03):.3f}:d=0.03",
                                           "apad", f"atrim=0:{d:.4f}") if x)
-                run(["ffmpeg", "-v", "error", "-y", "-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}", "-i", s["path"],
-                     "-vn", "-af", af, str(ao)])
+                # audio_path: the clip's denoised sound (denoise socket, same timeline as the clip), else the clip
+                run(["ffmpeg", "-v", "error", "-y", "-ss", f"{s['in']:.3f}", "-t", f"{src_d + 0.15:.3f}",
+                     "-i", s.get("audio_path") or s["path"], "-vn", "-af", af, str(ao)])
             else:
                 run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{d:.4f}", str(ao)])
             vlist.append(vo.name)
