@@ -9,7 +9,7 @@ import re
 import shutil
 from pathlib import Path
 
-from nve import compose_plan, registry, storyboard as SB, taste, timeline
+from nve import compose_plan, encode, registry, storyboard as SB, taste, timeline, timing
 from nve.engines import Ctx, chain, run_capability
 from nve.engines import denoise
 from nve.paths import NveError
@@ -44,6 +44,8 @@ def ingest(prj: Project, ctx: Ctx, language: str | None = None, transcribe: str 
         info = media_info(path)
         info["id"] = s["id"]
         info["rel"] = s["path"]
+        # once here, then cached: render timings name their input by it (same file = comparable timings)
+        info["sha256"] = timing.file_sha256(path, prj.p("analysis", "hashes.json"))
         tpath = prj.p("analysis", "transcripts", f"{s['id']}.json")
         if info["kind"] == "video" and info["has_audio"] and transcribe != "no":
             if tpath.exists():
@@ -598,8 +600,11 @@ def cut(prj: Project, ctx: Ctx, proxy: bool = False) -> dict:
            "skin": bool(st.get("skin")), "proxy": proxy, "work": str(prj.p("work", f"segs_{name}")),
            "out": str(prj.p("work", f"{name}.mp4"))}
     job["flip"] = bool(o.get("flip"))
-    used = _denoise_segments(prj, ctx, sb, job["segments"])
-    res = run_capability("cut", job, ctx)
+    sw = timing.Stopwatch()
+    with sw.step("denoise"):
+        used = _denoise_segments(prj, ctx, sb, job["segments"])
+    with sw.step("segments"):
+        res = run_capability("cut", job, ctx)
     if used:
         res["denoise"] = used
     words = SB.words_out(prj.path, sb)
@@ -610,7 +615,10 @@ def cut(prj: Project, ctx: Ctx, proxy: bool = False) -> dict:
         person = prj.p("work", f"person_{name}.webm")
         kjob = {"src": res["out"], "out": str(person), "width": W, "height": H, "fps": o["fps"],
                 "screen": key.get("screen"), "mode": key.get("mode") or "chroma"}
-        res["person"], res["key_engine"] = str(person), _key_cached(kjob, ctx)
+        with sw.step("key"):
+            res["person"], res["key_engine"] = str(person), _key_cached(kjob, ctx)
+    res["phases"] = sw.steps
+    res["encode"] = encode.describe(encode.PROXY if proxy else encode.INTERMEDIATE)
     return res
 
 
@@ -667,13 +675,22 @@ def _render_plan(prj: Project, ctx: Ctx, cut_path: Path, scale: float = 1.0, per
     return compose_plan.build(sbx, words, cut_path, duration(cut_path), prj.path, ctx.workspace, person)
 
 
+def _engine_timing(c: dict, res: dict) -> tuple[dict, dict]:
+    """The encoders and the per-phase seconds of the cut and compose engines, for the timing file."""
+    enc = {"cut": c.get("encode"), "grade": c.get("graded_with"), "compose": res.get("encode")}
+    return enc, {"cut": c.get("phases") or {}, "compose": res.get("phases") or {}}
+
+
 def preview(prj: Project, ctx: Ctx, times: list[float] | None = None) -> dict:
+    sw = timing.Stopwatch()
     sb = prj.load_storyboard()
     _sync_gates(prj, sb)
     if not (sb.get("gates") or {}).get("plan"):
         log("note: the plan gate is not approved yet; this preview is for discussion")
-    c = cut(prj, ctx, proxy=True)
-    plan = _render_plan(prj, ctx, Path(c["out"]), scale=0.5, person=c.get("person"))
+    with sw.step("cut"):
+        c = cut(prj, ctx, proxy=True)
+    with sw.step("plan"):
+        plan = _render_plan(prj, ctx, Path(c["out"]), scale=0.5, person=c.get("person"))
     if not times:
         times = []
         for ov in sorted(sb["tracks"].get("overlay", []), key=lambda x: x["start"]):
@@ -688,17 +705,26 @@ def preview(prj: Project, ctx: Ctx, times: list[float] | None = None) -> dict:
     sd = prj.p("preview", "stills")
     if sd.exists():
         shutil.rmtree(sd)
-    res = run_capability("compose", {"plan": plan, "work": str(prj.p("work", "preview")), "snapshot_at": times,
-                                     "snapshot_dir": str(sd)}, ctx)
+    with sw.step("compose"):
+        res = run_capability("compose", {"plan": plan, "work": str(prj.p("work", "preview")), "snapshot_at": times,
+                                         "snapshot_dir": str(sd)}, ctx)
     stills, labels = [Path(p) for p in res["stills"]], list(times)
     if (sb.get("cover") or {}).get("text"):
-        cj = make_cover(prj, ctx, plan, sb, prj.p("preview", "cover.jpg"), "work/preview_cover")
+        with sw.step("cover"):
+            cj = make_cover(prj, ctx, plan, sb, prj.p("preview", "cover.jpg"), "work/preview_cover")
         if cj:
             stills, labels = [cj] + stills, ["cover"] + labels
-    sheet = make_sheet(stills, labels, prj.p("preview", "sheet.jpg"))
-    prj.log("preview", [f"engine {res['engine']}, {len(times)} stills at {', '.join(f'{t:.1f}s' for t in times)}"] + ctx.notes)
+    with sw.step("sheet"):
+        sheet = make_sheet(stills, labels, prj.p("preview", "sheet.jpg"))
+    sw.stop()
+    enc, phases = _engine_timing(c, res)
+    tm = timing.write(prj.p("preview", "timing.json"), "preview", sw, prj=prj, ctx=ctx, sb=sb, plan=plan,
+                      engine=res["engine"], encode=enc, duration=plan["duration"], phases=phases, output="preview")
+    log(tm["line"])
+    prj.log("preview", [f"engine {res['engine']}, {len(times)} stills at {', '.join(f'{t:.1f}s' for t in times)}",
+                        f"time: {tm['line']}"] + ctx.notes)
     return {"sheet": str(sheet), "stills": res["stills"], "times": times, "engine": res["engine"], "warnings": plan["warnings"],
-            "taste_warnings": taste_warnings(sb, plan["duration"], ctx)}
+            "taste_warnings": taste_warnings(sb, plan["duration"], ctx), "timing": tm}
 
 
 def _label_font(size: int = 16):
@@ -820,6 +846,7 @@ def clean(prj: Project, only_segments: bool = False) -> dict:
 
 
 def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> dict:
+    sw = timing.Stopwatch()
     sb = prj.load_storyboard()
     reopened = _sync_gates(prj, sb)
     if reopened and not force:
@@ -833,46 +860,57 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
     if not force and not gates.get("preview"):
         raise NveError("The preview is not approved yet (gate G2). Run `nve preview`, then `nve approve preview`; "
                        "or pass --force if the user said to render right away.")
-    c = cut(prj, ctx)
-    plan = _render_plan(prj, ctx, Path(c["out"]), person=c.get("person"))
+    with sw.step("cut"):
+        c = cut(prj, ctx)
+    with sw.step("plan"):
+        plan = _render_plan(prj, ctx, Path(c["out"]), person=c.get("person"))
     name = prj.next_render_name()
     out = prj.p("renders", f"{name}.mp4")
     snap = prj.p("renders", f"{name}.storyboard.json")   # what this version was made from (`nve diff`)
     dump_json(snap, sb)
     cover = sb.get("cover") or {}
     body = prj.p("work", f"{name}_body.mp4") if cover.get("prepend") and cover.get("text") else out
-    res = run_capability("compose", {"plan": plan, "work": str(prj.p("work")), "out": str(body)}, ctx)
+    with sw.step("compose"):
+        res = run_capability("compose", {"plan": plan, "work": str(prj.p("work")), "out": str(body)}, ctx)
     result = {"final": str(out), "storyboard": str(snap), "storyboard_hash": SB.content_hash(sb), "engine": res["engine"], "cut_engine": c["engine"], "key_engine": c.get("key_engine"),
               **({"denoise": c["denoise"]} if c.get("denoise") else {}),
               "warnings": plan["warnings"], "notes": list(ctx.notes)}
-    cj = make_cover(prj, ctx, plan, sb, prj.p("renders", f"{name}_cover.jpg"), "work/cover")
-    if not cj:   # a cover from an earlier version is not needed any more (a copy of the cut, hundreds of MB)
-        shutil.rmtree(prj.p("work", "cover"), ignore_errors=True)
-    if cj:
-        result["cover"] = str(cj)
-        if body != out:
-            o = sb["output"]
-            result["cover_join"] = prepend_cover(cj, body, out, o["width"], o["height"], o["fps"], float(cover.get("seconds", 1.0)))
-            result["cover_prepended_s"] = float(cover.get("seconds", 1.0))
-    if body != out and out.exists():
-        body.unlink(missing_ok=True)
-    from nve import encode
-    holes = encode.audio_gaps(out)
-    if holes:   # brand fills them; in nve's own render they are a bug worth seeing, not hiding
-        result["warnings"].append("audio timestamps jumped at " + ", ".join(f"{a}s (+{g}s)" for a, g in holes[:3])
-                                  + "; filled with silence, the sound after it may be late by that much")
-    result["colour_fix"] = encode.brand(out)   # "ok" | "untagged" (labelled) | "convert" (re-encoded)
+    enc, phases = _engine_timing(c, res)
+    with sw.step("cover"):
+        cj = make_cover(prj, ctx, plan, sb, prj.p("renders", f"{name}_cover.jpg"), "work/cover")
+        if not cj:   # a cover from an earlier version is not needed any more (a copy of the cut, hundreds of MB)
+            shutil.rmtree(prj.p("work", "cover"), ignore_errors=True)
+        if cj:
+            result["cover"] = str(cj)
+            if body != out:
+                o = sb["output"]
+                result["cover_join"] = prepend_cover(cj, body, out, o["width"], o["height"], o["fps"], float(cover.get("seconds", 1.0)))
+                result["cover_prepended_s"] = float(cover.get("seconds", 1.0))
+                enc["cover_join"] = "copy" if result["cover_join"] == "copy" else encode.describe(encode.FINAL)
+        if body != out and out.exists():
+            body.unlink(missing_ok=True)
+    with sw.step("brand"):
+        holes = encode.audio_gaps(out)
+        if holes:   # brand fills them; in nve's own render they are a bug worth seeing, not hiding
+            result["warnings"].append("audio timestamps jumped at " + ", ".join(f"{a}s (+{g}s)" for a, g in holes[:3])
+                                      + "; filled with silence, the sound after it may be late by that much")
+        result["colour_fix"] = encode.brand(out)   # "ok" | "untagged" (labelled) | "convert" (re-encoded)
+    enc["final"] = encode.describe(encode.FINAL) if result["colour_fix"] == "convert" else "copy"
     if phone:
-        ph = prj.p("renders", f"{name}_phone.mp4")
-        run(["ffmpeg", "-v", "error", "-y", "-i", str(out), "-c:v", "libx264", "-crf", "24", "-preset", "medium",
-             "-pix_fmt", "yuv420p", *encode.BT709, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(ph)])
-        encode.brand(ph, "160k")
-        result["phone"] = str(ph)
+        with sw.step("phone"):
+            ph = prj.p("renders", f"{name}_phone.mp4")
+            vphone = ["-c:v", "libx264", "-crf", "24", "-preset", "medium", "-pix_fmt", "yuv420p", *encode.BT709]
+            run(["ffmpeg", "-v", "error", "-y", "-i", str(out), *vphone, "-c:a", "aac", "-b:a", "160k",
+                 "-movflags", "+faststart", str(ph)])
+            encode.brand(ph, "160k")
+            result["phone"] = str(ph)
+            enc["phone"] = encode.describe(vphone)
     from nve import licences
-    plans = [plan] + ([_cover_plan(plan, cover, ctx.workspace)] if cj else [])
-    used = licences.used(plans, sb, prj.path, ctx.workspace)
-    credit_lines = licences.credits(used, plan.get("credits"))
-    result["qc"] = qc(prj, out, sb, assets=used)
+    with sw.step("qc"):
+        plans = [plan] + ([_cover_plan(plan, cover, ctx.workspace)] if cj else [])
+        used = licences.used(plans, sb, prj.path, ctx.workspace)
+        credit_lines = licences.credits(used, plan.get("credits"))
+        result["qc"] = qc(prj, out, sb, assets=used)
     if not result["qc"]["issues"]:   # the segments are only needed to redo this render: free the disk
         result["cleaned"] = clean(prj, only_segments=True)
     if credit_lines:
@@ -882,9 +920,15 @@ def render(prj: Project, ctx: Ctx, force: bool = False, phone: bool = False) -> 
         result["credits_note"] = "Paste these lines into the post description (license requirement)."
     if result["qc"]["warnings"]:
         result["licence_warnings"] = result["qc"]["warnings"]
+    sw.stop()
+    result["timing"] = timing.write(prj.p("renders", f"{name}.timing.json"), "render", sw, prj=prj, ctx=ctx, sb=sb,
+                                    plan=plan, engine=res["engine"], encode=enc, duration=result["qc"]["duration"],
+                                    phases=phases, output=out.name)
+    log(result["timing"]["line"])
     prj.log(f"render {name}", [f"compose engine {res['engine']}, cut engine {c['engine']}",
                                f"cover: {'prepended ' if result.get('cover_prepended_s') else ''}{result.get('cover', 'none')}",
-                               f"QC: {result['qc']['summary']}"] + plan["warnings"] + ctx.notes)
+                               f"QC: {result['qc']['summary']}", f"time: {result['timing']['line']}"]
+            + plan["warnings"] + ctx.notes)
     return result
 
 

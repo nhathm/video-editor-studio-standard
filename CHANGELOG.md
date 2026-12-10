@@ -2,6 +2,14 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.16 — 2026-12-06
+- Render time, step by step. `nve render` and `nve preview` say how long they took, e.g. `Rendered in 6m08s (cut
+  41s, compose 5m12s, cover 6s, qc 4s)`, and note it in `project.md`. Each render keeps the details in
+  `renders/final_vN.timing.json` (a preview in `preview/timing.json`): seconds per step and per engine phase, the
+  encoder each step used, nve/HyperFrames/Node/ffmpeg versions, the computer, and the sha256 of every input file
+  and of the storyboard, so the same video rendered again on a later version can be compared fairly. Every edition.
+- `nve ingest` records each source's sha256 (`analysis/ingest.json`); it is computed once and reused.
+
 ## 1.0.15 — 2026-12-06
 - ASS engine: overlays (frames, cards, stamps) can no longer slip one frame behind the picture from a cut join on
   (a repeated frame, then the picture 33 ms late; seen on ffmpeg 9.0.2 with a still image as the first range).

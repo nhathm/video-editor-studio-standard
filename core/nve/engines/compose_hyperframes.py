@@ -7,6 +7,7 @@ import html
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 
 from nve import assetlib, audiomix, encode
@@ -441,6 +442,12 @@ def level_audio(video: Path, target: float = -14.0) -> None:
     os.replace(tmp, video)
 
 
+# What `hyperframes render` encodes with when nve passes no --quality, --crf or --gpu: the CLI's default quality
+# "looks" = the "standard" preset (libx264, medium) with crf 16, on the CPU (HyperFrames 0.9.23, render command,
+# QUALITY_ALIASES; read 2026-12-06). Render timings record it; change it here if nve starts passing those flags.
+RENDER_ENCODE = "cpu libx264 crf 16 medium"
+
+
 class HyperFrames(Engine):
     id, capability = "hyperframes", "compose"
 
@@ -453,13 +460,25 @@ class HyperFrames(Engine):
 
     def run(self, job: dict, ctx: Ctx) -> dict:
         motion = Path(job["work"]) / "motion"
+        phases: dict[str, float] = {}
+        t0 = time.perf_counter()
+
+        def lap(name: str) -> None:
+            nonlocal t0
+            now = time.perf_counter()
+            phases[name] = phases.get(name, 0.0) + now - t0
+            t0 = now
+
         if not (motion / "hyperframes.json").exists():
             motion.mkdir(parents=True, exist_ok=True)
             r = self._cli(ctx, "init", str(motion), "--example", "blank", "--non-interactive", "--skip-skills", timeout=300)
             if r.returncode != 0:
                 raise EngineError("failed", "hyperframes init failed: " + (r.stderr or r.stdout)[-300:])
+            lap("init")
         write_project(job["plan"], motion)
+        lap("write")
         r = self._cli(ctx, "check", str(motion), "--json", timeout=300)
+        lap("check")
         try:
             chk = json.loads(r.stdout[r.stdout.find("{"):]) if "{" in (r.stdout or "") else {}
         except json.JSONDecodeError:
@@ -474,14 +493,17 @@ class HyperFrames(Engine):
             r = self._cli(ctx, "snapshot", str(motion), "--at", at, "--no-end", "--keep", "-o", str(out_dir), timeout=900)
             if r.returncode != 0:
                 raise EngineError("failed", "hyperframes snapshot failed: " + (r.stderr or r.stdout)[-400:])
+            lap("snapshot")
             shots = sorted(out_dir.glob("at-*.png"), key=lambda p: float(p.stem[3:].rstrip("s")))
-            return {"stills": [str(p) for p in shots]}
+            return {"stills": [str(p) for p in shots], "encode": "png stills", "phases": phases}
         out = Path(job["out"])
         r = self._cli(ctx, "render", str(motion), "-o", str(out), "--skill", "nve", timeout=7200)
         if r.returncode != 0 or not out.exists():
             raise EngineError("failed", "hyperframes render failed: " + (r.stderr or r.stdout)[-400:])
+        lap("render")
         level_audio(out)
-        return {"out": str(out), "project": str(motion)}
+        lap("audio")
+        return {"out": str(out), "project": str(motion), "encode": RENDER_ENCODE, "phases": phases}
 
 
 ENGINES = [HyperFrames]

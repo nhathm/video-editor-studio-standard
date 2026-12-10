@@ -198,11 +198,13 @@ def to_markdown(prj_path: Path, sb: dict, labels: dict | None = None) -> str:
 HASH_KEY = "gate_hashes"   # gate -> content_hash() of the storyboard the user approved (ADR 061)
 
 
-def content_hash(sb: dict) -> str:
-    """A short hash of what the storyboard says about the video: everything but the gate bookkeeping."""
+def content_hash(sb: dict, full: bool = False) -> str:
+    """A short hash of what the storyboard says about the video: everything but the gate bookkeeping.
+    `full` gives the whole sha256 (render timings record it to tell whether two renders had the same input)."""
     import hashlib
     body = {k: v for k, v in sb.items() if k not in ("gates", HASH_KEY)}
-    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return digest if full else digest[:16]
 
 
 def set_gate(sb: dict, gate: str, value: str | None) -> dict:

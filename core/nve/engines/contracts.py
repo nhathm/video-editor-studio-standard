@@ -120,6 +120,8 @@ class ComposeResult(TypedDict, total=False):
     out: str
     stills: list
     project: str
+    encode: str            # the video encoder it used, e.g. "libx264 crf 18 medium" (render timings)
+    phases: dict           # seconds per phase of the engine's own work, e.g. {"check": 12.1, "render": 65.0}
 
 
 CONTRACTS: dict[str, tuple[type, type]] = {

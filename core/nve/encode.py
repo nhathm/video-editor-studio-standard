@@ -29,6 +29,15 @@ PROXY = ["-c:v", "libx264", "-crf", "28", "-preset", "ultrafast", "-pix_fmt", "y
 FINAL = ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", *BT709]
 AAC = ["-c:a", "aac", "-b:a", "192k"]
 
+
+def describe(args: list[str]) -> str:
+    """`libx264 crf 18 medium` for an ffmpeg video encoder argument list (render timings record what each step
+    encoded with, so a later change of encoder shows up next to the times)."""
+    def opt(k: str) -> str | None:
+        return args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else None
+    parts = [opt("-c:v"), f"crf {opt('-crf')}" if opt("-crf") else None, opt("-preset")]
+    return " ".join(p for p in parts if p)
+
 _PROFILES = {"High": "high", "Main": "main", "Constrained Baseline": "baseline", "Baseline": "baseline"}
 
 

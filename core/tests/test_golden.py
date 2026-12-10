@@ -145,6 +145,17 @@ def test_golden_talking_head(offline_ws, tmp_path):
     left = stages.clean(prj)
     assert "cut.mp4" in left["removed"] and left["freed_mb"] > 0
     assert sorted(x.name for x in prj.p("work").iterdir()) == ["scripts"] and Path(res["final"]).exists()
+    # B0 (1.0.16): every render writes its timing next to the video, names its input by sha256, says it in project.md
+    from test_timing import check_timing_file
+    tm = res["timing"]
+    assert "error" not in tm and Path(tm["file"]) == prj.p("renders", "final_v1.timing.json")
+    d = check_timing_file(Path(tm["file"]), "render", {"cut", "plan", "compose", "cover", "brand", "qc"})
+    import hashlib
+    assert d["input"]["sources"][0]["sha256"] == hashlib.sha256(prj.p(prj.meta["sources"][0]["path"]).read_bytes()).hexdigest()
+    assert d["encode"] == {"cut": "libx264 crf 8 veryfast", "grade": d["encode"]["grade"], "compose": "libx264 crf 18 medium",
+                           "cover_join": "copy", "final": "copy"}
+    assert d["output"] == "final_v1.mp4" and d["video"]["duration"] == res["qc"]["duration"] and d["video"]["cover"]
+    assert f"time: {tm['line']}" in prj.p("project.md").read_text()
     _check("talking-head", res, [0.5, 2.0, 4.75, 7.0], tmp_path)
 
 

@@ -7,6 +7,7 @@ bare cloud sandbox. Same render plan as HyperFrames; simpler motion:
 from __future__ import annotations
 
 import shutil
+import time
 from pathlib import Path
 
 from nve.compose_plan import measurer, plain, rich
@@ -535,12 +536,15 @@ class Ass(Engine):
         fc = ";".join(vchain + achain)
         out = Path(job["out"]).resolve() if not job.get("snapshot_at") else work / "preview.mp4"
         vcodec = ["-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-pix_fmt", "yuv420p", *encode.BT709] if job.get("snapshot_at") else encode.FINAL
+        t0 = time.perf_counter()
         r = run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", fc, "-map", "[vout]", "-map", "[aout]",
                  *vcodec, *encode.AAC,
                  "-t", f"{END:.3f}", "-movflags", "+faststart", str(out)], cwd=work, check=False)
         if r.returncode != 0:
             raise EngineError("failed", "ffmpeg/ASS render failed: " + (r.stderr or "")[-400:])
+        phases = {"render": time.perf_counter() - t0}
         if job.get("snapshot_at"):
+            t0 = time.perf_counter()
             sd = Path(job["snapshot_dir"])
             sd.mkdir(parents=True, exist_ok=True)
             stills = []
@@ -548,8 +552,9 @@ class Ass(Engine):
                 p = sd / f"at-{t:.2f}s.png"
                 run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", str(out), "-frames:v", "1", str(p)])
                 stills.append(str(p))
-            return {"stills": stills}
-        return {"out": str(out)}
+            phases["stills"] = time.perf_counter() - t0
+            return {"stills": stills, "encode": encode.describe(vcodec), "phases": phases}
+        return {"out": str(out), "encode": encode.describe(vcodec), "phases": phases}
 
 
 ENGINES = [Ass]
